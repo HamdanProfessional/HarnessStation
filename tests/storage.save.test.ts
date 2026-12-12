@@ -3,6 +3,7 @@ import type { Chat } from "../src/lib/types";
 
 const writeTextFile = vi.fn(async () => {});
 const remove = vi.fn(async () => {});
+const rename = vi.fn(async () => {});
 
 vi.mock("@tauri-apps/plugin-fs", () => ({
   BaseDirectory: { Home: 1 },
@@ -11,6 +12,7 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   readDir: vi.fn(async () => []),
   readTextFile: vi.fn(async () => "{}"),
   remove: (...a: unknown[]) => remove(...(a as [])),
+  rename: (...a: unknown[]) => rename(...(a as [])),
   stat: vi.fn(async () => ({})),
   writeTextFile: (...a: unknown[]) => writeTextFile(...(a as [])),
 }));
@@ -37,7 +39,9 @@ const chat = (id: string, content: string): Chat => ({
 
 /** Writes to conversation files, ignoring the metadata index maintained alongside them. */
 const chatWrites = () =>
-  writeTextFile.mock.calls.filter((c) => !String(c[0]).endsWith("/index.json"));
+  writeTextFile.mock.calls.filter(
+    (c) => String(c[0]).endsWith(".json.tmp") && !String(c[0]).endsWith("/index.json.tmp"),
+  );
 const written = () => chatWrites().map((c) => JSON.parse(c[1] as unknown as string) as Chat);
 
 beforeEach(() => {
@@ -66,7 +70,7 @@ describe("queueSaveChat", () => {
     queueSaveChat(chat("c2", "two"));
     await vi.advanceTimersByTimeAsync(500);
 
-    const paths = chatWrites().map((c) => c[0]);
+    const paths = chatWrites().map((c) => String(c[0]).replace(/\.tmp$/, ""));
     expect(paths).toContain(".harnessx/conversations/c1.json");
     expect(paths).toContain(".harnessx/conversations/c2.json");
   });
@@ -93,6 +97,20 @@ describe("flushChatSaves", () => {
     // the cancelled timer must not produce a second write
     await vi.advanceTimersByTimeAsync(1000);
     expect(chatWrites()).toHaveLength(1);
+  });
+
+  it("writes through a temp file, then renames it into place", async () => {
+    await saveChat(chat("c1", "durable"));
+    expect(writeTextFile).toHaveBeenCalledWith(
+      ".harnessx/conversations/c1.json.tmp",
+      expect.any(String),
+      expect.anything(),
+    );
+    expect(rename).toHaveBeenCalledWith(
+      ".harnessx/conversations/c1.json.tmp",
+      ".harnessx/conversations/c1.json",
+      expect.anything(),
+    );
   });
 
   it("is a no-op when nothing is queued", async () => {
@@ -175,7 +193,7 @@ describe("cancelChatSave", () => {
 
 describe("chat index", () => {
   const indexWrites = () =>
-    writeTextFile.mock.calls.filter((c) => String(c[0]).endsWith("/index.json"));
+    writeTextFile.mock.calls.filter((c) => String(c[0]).endsWith("/index.json.tmp"));
 
   it("carries every field except the transcript", () => {
     const meta = chatMeta(chat("c1", "hello"));

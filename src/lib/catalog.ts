@@ -103,6 +103,23 @@ export function resolveCatalog(e: CatalogEntry, quant: string): CatalogModel {
 export const CATALOG: CatalogEntry[] = [
   {
     publisher: "LiquidAI",
+    repo: "LFM2.5-230M-GGUF",
+    fileBase: "LFM2.5-230M",
+    displayName: "Liquid LFM2.5 230M",
+    params: "230M",
+    blurb:
+      "The smallest LFM2.5 — about 150 MB, so it runs on almost anything. Built for extraction and lightweight tool use, not reasoning-heavy work.",
+    quants: [
+      { q: "Q4_0", sizeMB: 149 },
+      { q: "Q4_K_M", sizeMB: 153 },
+      { q: "Q5_K_M", sizeMB: 172 },
+      { q: "Q6_K", sizeMB: 191 },
+      { q: "Q8_0", sizeMB: 247 },
+    ],
+    defaultQuant: "Q4_K_M",
+  },
+  {
+    publisher: "LiquidAI",
     repo: "LFM2.5-1.2B-Instruct-GGUF",
     fileBase: "LFM2.5-1.2B-Instruct",
     displayName: "Liquid LFM2.5 1.2B",

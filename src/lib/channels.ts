@@ -300,9 +300,3 @@ export function syncChannels(channels: ChannelsSettings | undefined): void {
   }
 }
 
-export function stopChannels(): void {
-  telegram?.stop();
-  discord?.stop();
-  telegram = discord = null;
-  tgKey = dcKey = "";
-}

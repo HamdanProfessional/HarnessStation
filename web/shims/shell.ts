@@ -1,12 +1,10 @@
 /**
  * A small POSIX-ish shell for the web build's terminal tool.
  *
- * A browser can't run a real shell, and a full Linux-in-WASM VM (CheerpX,
- * WebContainers) is a heavy, separately-licensed dependency. Most of what a
- * model actually does with a terminal, though, is move around a filesystem and
- * read and filter text — so this implements those coreutils directly over the
- * same OPFS workspace the file and Python tools share, with pipes, redirection
- * and `&&`/`;` sequencing.
+ * A browser can't run a native shell, so this implements the coreutils a model
+ * actually uses — move around a filesystem, read and filter text — directly
+ * over the same OPFS workspace the file and Python tools share, with pipes,
+ * redirection and `&&`/`;` sequencing.
  *
  * It is deliberately a subset. A command it doesn't know returns "command not
  * found" with a code of 127 and a pointer at the file tools or Python, rather

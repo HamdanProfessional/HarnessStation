@@ -382,6 +382,18 @@ export function ConfigPanel() {
           };
           return (
             <div className="field">
+              <label className="check" title="Investigate and plan without modifying anything">
+                <input
+                  type="checkbox"
+                  checked={!!chat.planMode}
+                  onChange={(e) => updateChat({ planMode: e.target.checked })}
+                />
+                Plan mode — read-only investigation
+              </label>
+              <p className="hint">
+                The model sees only read-only tools and is asked to finish with a concrete plan. No
+                file writes, terminal commands or mutating calls.
+              </p>
               <div className="tools-header">
                 <span>Tools</span>
                 <span className="tools-count">{enabled.size}/{tools.length}</span>

@@ -15,6 +15,7 @@ import {
   IconPlug,
   IconFolder,
   IconBolt,
+  IconFlask,
 } from "../components/icons";
 
 /**
@@ -55,6 +56,7 @@ export const VIEWS: ViewDef[] = [
   // ---- Library ----
   { id: "discover", label: "Discover", loadLabel: "Opening Discover…", section: "library", Icon: IconCompass, Component: L(() => import("../components/DiscoverView"), "DiscoverView") },
   { id: "models", label: "My Models", loadLabel: "Loading your models…", section: "library", Icon: IconBox, Component: L(() => import("../components/ModelsView"), "ModelsView") },
+  { id: "lab", label: "Lab", loadLabel: "Opening the Lab…", section: "library", Icon: IconFlask, Component: L(() => import("../components/LabView"), "LabView") },
   { id: "compare", label: "Compare", loadLabel: "Opening Compare…", section: "library", Icon: IconColumns, Component: L(() => import("../components/CompareView"), "CompareView") },
   { id: "evals", label: "Evals", loadLabel: "Loading evals…", section: "library", Icon: IconGrid, Component: L(() => import("../components/EvalsView"), "EvalsView") },
   { id: "benchmarks", label: "Benchmarks", loadLabel: "Loading benchmarks…", section: "library", Icon: IconChart, Component: L(() => import("../components/BenchmarksView"), "BenchmarksView") },

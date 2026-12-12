@@ -37,7 +37,6 @@ export const WEBLLM_MODELS: WebLlmModel[] = [
 type Engine = import("@mlc-ai/web-llm").MLCEngineInterface;
 let engine: Engine | null = null;
 let loadedModel = "";
-let loadingModel = "";
 
 /** Push a one-line loading status into the chat's activity row. */
 async function setActivity(text: string): Promise<void> {
@@ -56,7 +55,6 @@ async function getEngine(
   // Default: surface load progress in the chat activity row. A caller (the
   // Settings download button) can capture it instead.
   const report = onProgress ?? ((r: ProgressReport) => void setActivity(r.text || `Loading ${model}…`));
-  loadingModel = model;
   try {
     if (!engine) {
       engine = await webllm.CreateMLCEngine(model, { initProgressCallback: report });
@@ -66,15 +64,9 @@ async function getEngine(
     }
     loadedModel = model;
   } finally {
-    loadingModel = "";
     if (!onProgress) await setActivity("");
   }
   return engine;
-}
-
-/** Is a model currently downloading/initialising? (for the UI). */
-export function webllmLoading(): string {
-  return loadingModel;
 }
 
 /**

@@ -339,7 +339,7 @@ export function Sidebar() {
           for the few who go looking. */}
       <button
         className="trust-badge"
-        title="Local-first. No account. No telemetry. Your keys stay in your OS keychain. Your chats never leave your machine."
+        title="No account. No tracking. Your chats stay on your device, and your keys stay in your system keychain."
         onClick={() => setView("settings")}
       >
         <IconShield size={12} />
@@ -353,9 +353,9 @@ export function Sidebar() {
         <button
           className="btn new-call-btn"
           onClick={newVoiceCall}
-          title="Start a voice call with the avatar"
+          title="Talk to your AI out loud"
         >
-          <IconSpeaker size={14} /> New call
+          <IconSpeaker size={14} /> Voice call
         </button>
       </div>
 
@@ -406,7 +406,7 @@ export function Sidebar() {
           <>
             {projects.length === 0 && (
               <p className="hint project-empty">
-                Group chats and calls that share a brief and a memory.
+                Keep related chats together, with shared notes the AI can see.
               </p>
             )}
             {projects.map((p) => (

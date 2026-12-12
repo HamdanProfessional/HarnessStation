@@ -66,11 +66,132 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
 - **Guardrail regexes run against a length-capped subject**, so a
   catastrophic-backtracking pattern pasted into Settings can stall a tool call
   but can't hang the app on huge tool arguments.
+- **The desktop app ships a Content-Security-Policy** instead of
+  `"csp": null`. It keeps Tauri IPC (`ipc:` / `ipc.localhost`), asset URLs,
+  provider HTTPS, data/blob media and the inline scripts React artifacts need,
+  while blocking object plugins and scripts from origins other than the app.
+  The policy needs a desktop smoke test through the in-app browser and a React
+  artifact before release — those paths are why `script-src` still permits
+  inline/eval.
+
+### Removed
+- **The in-browser Linux VM is gone.** v86, its ~14 MB kernel/BIOS images, the
+  Settings toggle and the terminal routing were removed; the web terminal is the
+  coreutils shell over OPFS. This is the "no install, no tiny Linux" direction:
+  small models run on WebGPU in the tab instead.
+- **Dead code with no callers anywhere in the tree:** the superseded
+  `Onboarding` modal (and its CSS/test), `public/vite.svg`, and a set of
+  unreferenced helpers (`transcribeWav`, `listWindowsVoices`,
+  `installedVoiceLanguages`, `refreshCatalog`, `seriesFor`, `alertDialog`,
+  `stopChannels`, `hasDeepLink`, `fsExists`, `claudeStatus`, `hostRunning`,
+  `kokoroSupports`, `webllmLoading`, `paneMounted`, `meshActivity`,
+  `resetPointerTracking`, `isWindows`/`exeName`, the duplicate `estimateTokens`,
+  and unused web-shim exports). `tsc --noUnusedLocals` and the full Vitest suite
+  are clean afterwards.
+
+### Performance
+- **Transcript rows are memoised.** A streaming token replaces only the last
+  message object; `MessageRow` now skips every earlier row instead of re-running
+  artifact detection, tool cards and metadata for the whole conversation. The
+  old inline map also kept edit state in `ChatWindow`, so a keystroke in the
+  editor re-rendered the transcript; edit state now lives in the row.
+- **The markdown renderer is its own chunk.** `react-markdown` + the syntax
+  highlighter (305 kB minified / 92 kB gzip) used to sit in the entry bundle
+  even though a fresh window has no messages to render. It now lazy-loads after
+  first paint, with the app preloading it while idle. The trace view and the
+  opt-in browser dock are lazy too. Entry chunk: **816 kB / 256 kB gzip →
+  ~475 kB / ~154 kB gzip** (−42% / −40%); a plain-text fallback covers the rare
+  case a message renders before the chunk arrives.
+- **The budget is enforced.** `npm run check:bundle` fails if the entry chunk
+  exceeds 600 kB or if the markdown renderer lands back in it, and CI builds the
+  app on Linux before running it. The 816 kB regression can't quietly return.
+
+### Reliability
+- **JSON writes are atomic.** Settings, chats, the chat index, presets, agent
+  memory, vectors, backups and exports now write to a sibling `.tmp` file and
+  rename it into place. A crash or full disk mid-write leaves the previous file
+  intact instead of a half-written JSON document. The desktop capability gains
+  `fs:allow-rename` scoped to `$HOME`; the web OPFS shim implements rename as
+  copy-then-delete (best-effort; OPFS has no portable atomic move yet).
+  Writes to the same file are queued: several chats flushed at once all
+  rewrite the index, and overlapping writes would share its `.tmp` (one save
+  failing with ENOENT) and drop each other's index entries.
+- **"Download & run" is one decision.** Discover's curated models now download,
+  switch to My Models, and load automatically through a sessionStorage handoff;
+  the existing "Download" path remains for the HF search results. LFM2.5 230M
+  is the smallest entry, so the first-run local path is ~150 MB, not ~700 MB.
+
+### Changed
+- **First run asks "how do you want to run your AI?" in plain words.** The
+  empty chat now offers cards instead of a bare API-key field: a free AI that
+  runs in the browser (WebGPU, one download), Google Gemini's free tier with
+  numbered steps and a link straight to the key page, a local download on
+  desktop, and "I have a key from another service", which recognises the key
+  from its prefix, checks it with the service before saving, and picks a
+  sensible default model. Errors read as what to do ("Google didn't accept
+  that key…"), not as HTTP codes.
+- **Send never dead-ends.** Pressing Send with nothing connected opens the
+  same setup cards in a dialog and keeps the message; it sends by itself once
+  an AI is connected.
+- **The chat header is a model menu.** In a one-model chat the header names
+  the AI you're talking to, grouped by service, with "+ Connect an AI
+  service…" at the bottom. New chats start on a model that can actually
+  answer.
+- **Simple mode on new installs.** Fresh installs start with the chat-settings
+  panel closed, and with the agent-mode tabs, Trace button and token counts
+  hidden. Existing installs keep their layout; "Show all features" in the
+  sidebar turns it off.
+- **Phones get one panel at a time.** Below 760px the sidebar and chat
+  settings are drawers over the chat with a tap-to-close backdrop, both start
+  closed, and picking a chat closes the sidebar.
+- **Refreshed look.** Neutral graphite surfaces instead of navy (dark and
+  light), a centred 760px reading column, replies as plain text and your
+  messages as soft bubbles, 15px chat text, a floating rounded composer with
+  icon buttons and a round Send, a quieter sidebar (sentence-case headings,
+  fills instead of accent rails), and a borderless header. Tokens are
+  mirrored into `packages/ui-kit`.
+- **Fewer technical words.** "No key"/"Key set" → "Not connected"/"Key saved";
+  My Models says "Your AI services", "Add key" and "+ Backup key"; "New call"
+  → "Voice call"; the missing-model error points at the model menu.
+- **`npm run dev` is now the web build.** `npm run desktop:dev` serves the
+  desktop frontend for Tauri (whose `beforeDevCommand` was updated), and CI and
+  release verification build and budget both bundles. The web app is the
+  zero-install path; the desktop remains for native GGUF models, stdio MCP and
+  the device mesh.
 
 ### Fixed
+- **The browser build no longer says keys are in the OS keychain.** My Models
+  told web users their key was "stored in the OS keychain"; in a browser it
+  is in the site's local storage. Setup and My Models now say the key is saved
+  in this browser only, and the README documents that and the few services
+  whose browser requests are relayed through the gateway.
+- **An empty chat opens at the top.** The chat pinned itself to the bottom
+  even with no messages, so on smaller windows and phones the heading of the
+  welcome screen started scrolled out of view.
+- **Kokoro runs ONNX Runtime from the app on desktop, not from a CDN.**
+  transformers.js points the runtime at cdn.jsdelivr.net, and with that set it
+  `import()`s its loader from there — blocked by the new CSP's `script-src`,
+  and a network dependency for a voice meant to work offline. The desktop now
+  uses the loader and `.wasm` bundled with the app. `desktop:dev` keeps
+  `onnxruntime-web` out of dependency pre-bundling, which otherwise left its
+  `.wasm` URL pointing at a file that doesn't exist. The web build still uses
+  the CDN.
+- **`hs --port` works before the app has ever run.** `diagnose()` checked for
+  `~/.harnessx/settings.json` before honouring an explicit port, so `hs-acp`
+  failed its initialize handshake on a fresh machine even when the port pointed
+  at a working server. The missing-config and enabled-toggle checks now only
+  apply when no port was named.
 - Per-message cost in Battle/Collaborate chats was priced against the chat's
   model; participant messages now record the model that produced them and are
   priced accordingly.
+- The ACP client test that cancels a hanging permission request now handles the
+  in-flight turn promise it intentionally abandons, so `npm test` no longer
+  exits non-zero on an unhandled rejection.
+- **`@huggingface/transformers` and `esbuild` are declared dependencies.** Both
+  were imported directly (the web speech shim and `build-react-runtime.mjs`)
+  while only existing via hoisting from `kokoro-js` and Vite. A dependency
+  reshuffle could have broken those builds; `npm ls` now shows both at the top
+  level.
 - Toasts dismiss with Escape (clicking worked; keyboards didn't).
 - Dead code removed in ContextMenu.
 
@@ -81,6 +202,37 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   documented in cloud.ts, scheduled, not forgotten.
 
 ### Added
+- **Opencode-style planning and patching.**
+  - **Plan mode** is a per-chat switch in the tools panel. It filters the tool
+    set to a read-only whitelist and adds an explicit plan prompt, so the model
+    investigates and proposes without being able to edit or run anything.
+  - **todo_write** gives the model a visible task list above the transcript,
+    with pending / in-progress / done / cancelled states and a clear button.
+  - **apply_patch** applies multi-file exact-text changes all-or-nothing: every
+    file is read and every snippet is validated before any write, and the errors
+    list every bad change.
+- **Lab (experimental).** A new Library view with three benches:
+  - **GGUF inspector** — reads a GGUF header/metadata/tensor table in the tab
+    (never the weights), then reports architecture, context, parameter count,
+    quantization mix, every metadata key and the tensor table.
+  - **Training planner** — validates JSONL chat datasets, counts examples and
+    approximate tokens, builds a `llama-finetune` command, and saves the dataset,
+    config and command under `~/.harnessx/lab/` (or downloads them in a browser).
+  - **Quantization planner** — estimates output size per quant type and builds
+    the matching `llama-quantize` command, using the inspected model's real
+    parameter count when available.
+  Training and quantization are commands for a native llama.cpp build; the Lab
+  plans and exports them, so the app doesn't pretend a browser can run them.
+- **WebGPU is the web first run.** When the browser has WebGPU, the empty chat
+  offers "Download & run" for Llama 3.2 1B (~0.9 GB) instead of starting with an
+  API-key form. It downloads through WebLLM, adds the In-browser (WebGPU)
+  provider, points the current chat at it, and caches the weights in the tab.
+  The key path is one click away, and the web README/landing copy now leads with
+  the no-install GPU path.
+- **Liquid LFM2.5 230M is in Discover.** At ~150 MB it is the smallest local
+  model option by a wide margin, which makes the "try a local model" path
+  viable on very modest hardware. The entry matches LiquidAI's official GGUF
+  (`LFM2.5-230M-GGUF`) and its real quant sizes.
 - **CI exists.** The repo had no test workflow at all — only the release
   pipeline ran checks. New `ci.yml`: web tests + tsc on Ubuntu *and* Windows
   (the Windows leg would have caught the PowerShell/cmd-only bugs in this

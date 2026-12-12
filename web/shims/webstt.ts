@@ -48,7 +48,6 @@ let active = false;
 let finalText = "";
 let interim = "";
 let lang = "";
-let lastError = "";
 
 /** App language codes are ISO-639 ("en", "es"); SpeechRecognition wants BCP-47. */
 const LANG_MAP: Record<string, string> = {
@@ -97,10 +96,6 @@ export function sttStart(code?: string): boolean {
       try { r.start(); } catch { /* already starting */ }
     }
   };
-  r.onerror = (e: any) => {
-    // no-speech / aborted are normal; keep only the ones worth surfacing.
-    if (e?.error && e.error !== "no-speech" && e.error !== "aborted") lastError = String(e.error);
-  };
   recog = r;
   try {
     r.start();
@@ -146,10 +141,6 @@ function stopRecog(): void {
   } catch {
     try { r.abort(); } catch { /* gone */ }
   }
-}
-
-export function sttLastError(): string {
-  return lastError;
 }
 
 // --- token stash: bridges the mic shim (which has the text) and the whisper

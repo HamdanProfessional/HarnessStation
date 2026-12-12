@@ -31,10 +31,6 @@ export function registerPaneRequester(fn: (() => void) | null): void {
   summon = fn;
 }
 
-export function paneMounted(): boolean {
-  return opener !== null;
-}
-
 /** Ask for a browser and wait for it to mount. Returns false if none appears. */
 export async function requestPage(url: string): Promise<boolean> {
   if (!opener && summon) {

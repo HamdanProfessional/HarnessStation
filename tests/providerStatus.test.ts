@@ -36,18 +36,18 @@ describe("the auth badge", () => {
   });
 
   it("warns when a remote provider has no key", () => {
-    expect(authBadge({ localish: false, hasKey: false })).toMatchObject({ label: "No key", tone: "warn" });
+    expect(authBadge({ localish: false, hasKey: false })).toMatchObject({ label: "Not connected", tone: "warn" });
   });
 
   it("confirms a key without claiming it works", () => {
-    // "Key set" is all we know before a probe — a stored key can still be
+    // "Key saved" is all we know before a probe — a stored key can still be
     // revoked, and saying "Connected" here would be an unverified claim.
-    expect(authBadge({ localish: false, hasKey: true })).toMatchObject({ label: "Key set", tone: "ok" });
+    expect(authBadge({ localish: false, hasKey: true })).toMatchObject({ label: "Key saved", tone: "ok" });
   });
 
   it("names a subscription provider as a subscription, not a key", () => {
     // The apiKey field holds the "oauth" marker on these, so without this rule
-    // the card would claim "Key set" about a provider that has no API key.
+    // the card would claim "Key saved" about a provider that has no API key.
     expect(authBadge({ localish: false, hasKey: true, auth: "oauth-claude" })).toMatchObject({
       label: "Subscription",
       tone: "ok",

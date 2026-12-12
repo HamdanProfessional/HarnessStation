@@ -5,6 +5,12 @@ import type { EngineKind } from "./engines";
 
 export const LOCAL_PORT = 1244;
 
+/**
+ * sessionStorage handoff from Discover to My Models. The value is the model's
+ * path relative to ~/.harnessx; My Models loads it once and clears the key.
+ */
+export const AUTO_LOAD_MODEL_KEY = "hs-auto-load-model";
+
 export interface HwInfo {
   total_ram_mb: number;
   avx2: boolean;

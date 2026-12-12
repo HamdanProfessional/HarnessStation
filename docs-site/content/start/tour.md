@@ -43,6 +43,7 @@ Everything about **models**, as opposed to conversations.
 | --- | --- |
 | **Discover** | Browse models available to you and add them |
 | **My Models** | Models you've connected, and local ones you've downloaded |
+| **Lab** | Inspect GGUF files, prepare training data and plan quantization |
 | **Compare** | Send one prompt to several models side by side |
 | **Evals** | Score models against a set of test cases you define |
 | **Benchmarks** | Public benchmark data, so you can see how models rank before paying for one |

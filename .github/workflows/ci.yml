@@ -33,6 +33,16 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm test
+      # The bundle is the one artifact every launch pays for; build it once and
+      # enforce the entry budget so a static import can't silently regress it.
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run build
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run check:bundle
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run web:build
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run check:bundle:web
 
   rust:
     runs-on: windows-latest

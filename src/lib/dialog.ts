@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 interface DialogRequest {
-  kind: "alert" | "confirm" | "prompt";
+  kind: "confirm" | "prompt";
   title: string;
   message?: string;
   defaultValue?: string;
@@ -30,11 +30,6 @@ export const useDialog = create<DialogState>((set, get) => ({
 }));
 
 const open = useDialog.getState()._open;
-
-/** Info popup with an OK button. */
-export function alertDialog(title: string, message?: string): Promise<void> {
-  return open({ kind: "alert", title, message }).then(() => undefined);
-}
 
 /** Yes/No popup. Resolves true if confirmed. */
 export function confirmDialog(

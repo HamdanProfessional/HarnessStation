@@ -10,7 +10,7 @@ export function DialogHost() {
 
   useEffect(() => {
     if (!current) return;
-    // Move focus into the dialog. A confirm/alert has no input, so without this a
+    // Move focus into the dialog. A confirm has no input, so without this a
     // keyboard user is left focused on whatever was behind the backdrop.
     const t = setTimeout(() => {
       if (current.kind === "prompt") inputRef.current?.focus();
@@ -41,7 +41,7 @@ export function DialogHost() {
     <div className="modal-backdrop" onClick={cancel}>
       <div
         className="dialog"
-        role={current.kind === "alert" ? "alertdialog" : "dialog"}
+        role="dialog"
         aria-modal="true"
         aria-labelledby="dialog-title"
         onClick={(e) => e.stopPropagation()}
@@ -62,17 +62,15 @@ export function DialogHost() {
           />
         )}
         <div className="dialog-actions">
-          {current.kind !== "alert" && (
-            <button className="btn" onClick={cancel}>
-              Cancel
-            </button>
-          )}
+          <button className="btn" onClick={cancel}>
+            Cancel
+          </button>
           <button
             ref={okRef}
             className={`btn ${current.danger ? "danger" : "primary"}`}
             onClick={confirm}
           >
-            {current.kind === "alert" ? "OK" : current.danger ? "Delete" : "OK"}
+            {current.danger ? "Delete" : "OK"}
           </button>
         </div>
       </div>

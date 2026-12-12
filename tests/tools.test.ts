@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_TOOLS, BUILTIN_TOOLSETS, executeTool, toOpenAITools } from "../src/lib/tools";
+import { BUILTIN_TOOLS, BUILTIN_TOOLSETS, executeTool, PLAN_MODE_TOOL_IDS, toOpenAITools } from "../src/lib/tools";
 import type { Tool } from "../src/lib/types";
 
 const jsTool = (code: string): Tool => ({
@@ -54,6 +54,51 @@ describe("built-in catalogue", () => {
     const infrastructure = new Set(["ask_user", "read_tool_output"]);
     const orphans = BUILTIN_TOOLS.filter((t) => !grouped.has(t.id) && !infrastructure.has(t.id));
     expect(orphans.map((t) => t.id)).toEqual([]);
+  });
+});
+
+describe("plan mode", () => {
+  it("offers read-only tools and excludes mutating ones", () => {
+    for (const id of ["read_file", "find_files", "grep_files", "web_search", "todo_write"]) {
+      expect(PLAN_MODE_TOOL_IDS.has(id), id).toBe(true);
+    }
+    for (const id of ["write_file", "edit_file", "apply_patch", "delete_path", "run_terminal", "enable_tool", "mcp_call"]) {
+      expect(PLAN_MODE_TOOL_IDS.has(id), id).toBe(false);
+    }
+  });
+});
+
+describe("todo_write", () => {
+  const todo = BUILTIN_TOOLS.find((t) => t.id === "todo_write")!;
+
+  it("sanitises statuses and text, and hands the list to the chat", async () => {
+    let saved: unknown[] = [];
+    const out = await executeTool(
+      todo,
+      {
+        todos: [
+          { id: "t1", text: "  read the code  ", status: "in_progress" },
+          { id: "", text: "run tests", status: "not-a-status" },
+          { id: "t3", text: "   ", status: "done" },
+        ],
+      },
+      "",
+      undefined,
+      { kind: "chat", id: "c1" },
+      undefined,
+      (todos) => (saved = todos),
+    );
+    expect(saved).toEqual([
+      { id: "t1", text: "read the code", status: "in_progress" },
+      { id: "t2", text: "run tests", status: "pending" },
+    ]);
+    expect(out).toContain("[in_progress] read the code");
+  });
+
+  it("clears the panel with an empty list", async () => {
+    let saved: unknown[] = [{ id: "old", text: "old", status: "done" }];
+    await executeTool(todo, { todos: [] }, "", undefined, { kind: "chat", id: "c1" }, undefined, (t) => (saved = t));
+    expect(saved).toEqual([]);
   });
 });
 

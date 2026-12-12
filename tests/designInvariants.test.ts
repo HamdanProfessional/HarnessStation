@@ -10,6 +10,32 @@ import { resolve } from "node:path";
 
 const css = readFileSync(resolve(__dirname, "..", "src", "App.css"), "utf8");
 
+describe("transcript rendering", () => {
+  const source = readFileSync(
+    resolve(__dirname, "..", "src", "components", "ChatWindow.tsx"),
+    "utf8",
+  );
+
+  it("keeps rows memoised so a token only re-renders the streaming one", () => {
+    expect(source).toMatch(/const MessageRow = memo\(/);
+    expect(source).toMatch(/<MessageRow\b/);
+  });
+});
+
+describe("desktop security policy", () => {
+  const conf = JSON.parse(
+    readFileSync(resolve(__dirname, "..", "src-tauri", "tauri.conf.json"), "utf8"),
+  ) as { app: { security: { csp: Record<string, string> | null } } };
+
+  it("keeps a CSP enabled and lets Tauri IPC through", () => {
+    const csp = conf.app.security.csp;
+    expect(csp).toBeTruthy();
+    expect(csp!["connect-src"]).toContain("ipc:");
+    expect(csp!["connect-src"]).toContain("http://ipc.localhost");
+    expect(csp!["object-src"]).toBe("'none'");
+  });
+});
+
 describe("App.css design invariants", () => {
   it("defines the motion duration tokens", () => {
     expect(css).toMatch(/--t-fast:\s*110ms/);

@@ -6,6 +6,7 @@ import {
   readFile,
   readTextFile,
   remove,
+  rename,
   stat,
   writeFile,
   writeTextFile,
@@ -35,6 +36,7 @@ export const ESSENTIALS_PROFILE_ID = "essentials";
  * one of these into a silent no-op.
  */
 export const ESSENTIALS_HIDDEN = [
+  "lab",
   "compare",
   "evals",
   "benchmarks",
@@ -127,6 +129,59 @@ function ensureDirs(): Promise<void> {
   return dirsReady;
 }
 
+/** `rename` takes its own option shape, separate from the `baseDir` used elsewhere. */
+const RENAME_OPTS = { oldPathBaseDir: BaseDirectory.Home, newPathBaseDir: BaseDirectory.Home };
+
+/**
+ * Write JSON through a sibling temp file, then rename it into place.
+ *
+ * A direct write truncates the real file before the new bytes land, so a crash
+ * or a full disk mid-write left a chat or `settings.json` half a document and
+ * unreadable. Write-then-rename means the old file stays intact until the new
+ * one is complete; a leftover `.tmp` is harmless and overwritten next time.
+ *
+ * Writes to the same path are queued, because they share that `.tmp`: two
+ * overlapping writes would both write it, the first rename would move the
+ * second's bytes into place, and the second rename would find nothing (ENOENT).
+ * Overlap is ordinary — flushChatSaves drains every pending chat at once and
+ * each one rewrites the index.
+ */
+function writeTextAtomic(path: string, content: string): Promise<void> {
+  return withFileQueue(path, () => writeTextAtomicNow(path, content));
+}
+
+const fileQueues = new Map<string, Promise<void>>();
+
+/**
+ * Run `task` after every earlier task queued for `path` has settled. A failed
+ * task doesn't block the ones behind it, and the entry is dropped once the
+ * queue drains so the map doesn't grow with every chat ever saved.
+ */
+function withFileQueue<T>(path: string, task: () => Promise<T>): Promise<T> {
+  const run = (fileQueues.get(path) ?? Promise.resolve()).then(task);
+  const settled = run.then(
+    () => {},
+    () => {},
+  );
+  fileQueues.set(path, settled);
+  void settled.then(() => {
+    if (fileQueues.get(path) === settled) fileQueues.delete(path);
+  });
+  return run;
+}
+
+/** The write itself. Only call this from inside withFileQueue for `path`. */
+async function writeTextAtomicNow(path: string, content: string): Promise<void> {
+  const tmp = `${path}.tmp`;
+  await writeTextFile(tmp, content, opts);
+  try {
+    await rename(tmp, path, RENAME_OPTS);
+  } catch (e) {
+    await remove(tmp, opts).catch(() => {});
+    throw e;
+  }
+}
+
 export async function loadPresets(): Promise<Preset[]> {
   await ensureDirs();
   const entries = await readDir(PRESETS, opts);
@@ -145,7 +200,7 @@ export async function loadPresets(): Promise<Preset[]> {
 
 export async function savePreset(preset: Preset): Promise<void> {
   await ensureDirs();
-  await writeTextFile(`${PRESETS}/${preset.id}.json`, JSON.stringify(preset, null, 2), opts);
+  await writeTextAtomic(`${PRESETS}/${preset.id}.json`, JSON.stringify(preset, null, 2));
 }
 
 export async function deletePreset(id: string): Promise<void> {
@@ -247,7 +302,7 @@ export async function saveSettings(s: Settings): Promise<void> {
   }
   await setSecret("aa", onDisk.aaApiKey ?? "");
   onDisk.aaApiKey = "";
-  await writeTextFile(`${ROOT}/settings.json`, JSON.stringify(onDisk, null, 2), opts);
+  await writeTextAtomic(`${ROOT}/settings.json`, JSON.stringify(onDisk, null, 2));
 }
 
 export async function loadChats(): Promise<Chat[]> {
@@ -306,7 +361,7 @@ async function rebuildIndex(): Promise<ChatMeta[]> {
 }
 
 async function writeIndex(metas: ChatMeta[]): Promise<void> {
-  await writeTextFile(INDEX_PATH, JSON.stringify(metas), opts);
+  await writeTextAtomic(INDEX_PATH, JSON.stringify(metas));
 }
 
 /** Chat metadata for the sidebar, newest first. Rebuilds the index if it drifted. */
@@ -342,14 +397,19 @@ export async function loadChatBody(id: string): Promise<Chat | null> {
 }
 
 async function patchIndex(fn: (metas: ChatMeta[]) => ChatMeta[]): Promise<void> {
-  let metas: ChatMeta[] = [];
-  try {
-    const raw = JSON.parse(await readTextFile(INDEX_PATH, opts));
-    if (Array.isArray(raw)) metas = raw as ChatMeta[];
-  } catch {
-    /* start from empty; a later load will rebuild if this drifts */
-  }
-  await writeIndex(fn(metas));
+  // Read, change and write in one queued step. Queuing only the write would
+  // still let two chats saved together read the same index, and the second
+  // write would drop the first chat's entry.
+  await withFileQueue(INDEX_PATH, async () => {
+    let metas: ChatMeta[] = [];
+    try {
+      const raw = JSON.parse(await readTextFile(INDEX_PATH, opts));
+      if (Array.isArray(raw)) metas = raw as ChatMeta[];
+    } catch {
+      /* start from empty; a later load will rebuild if this drifts */
+    }
+    await writeTextAtomicNow(INDEX_PATH, JSON.stringify(fn(metas)));
+  });
 }
 
 async function indexUpsert(chat: Chat): Promise<void> {
@@ -368,7 +428,7 @@ async function indexRemove(id: string): Promise<void> {
 
 export async function saveChat(chat: Chat): Promise<void> {
   await ensureDirs();
-  await writeTextFile(`${CONV}/${chat.id}.json`, JSON.stringify(chat, null, 2), opts);
+  await writeTextAtomic(`${CONV}/${chat.id}.json`, JSON.stringify(chat, null, 2));
   await indexUpsert(chat);
 }
 
@@ -666,7 +726,7 @@ export async function loadChatVectors(): Promise<Record<string, ChatVectorEntry>
 
 export async function saveChatVectors(map: Record<string, ChatVectorEntry>): Promise<void> {
   try {
-    await writeTextFile(VECTORS_PATH, JSON.stringify(map), opts);
+    await writeTextAtomic(VECTORS_PATH, JSON.stringify(map));
   } catch {
     /* a failed cache write only means re-embedding next session */
   }
@@ -705,7 +765,7 @@ async function listJson<T>(dir: string): Promise<T[]> {
 async function saveJson(dir: string, id: string, value: unknown): Promise<void> {
   const path = `${ROOT}/${dir}`;
   if (!(await exists(path, opts))) await mkdir(path, { ...opts, recursive: true });
-  await writeTextFile(`${path}/${id}.json`, JSON.stringify(value, null, 2), opts);
+  await writeTextAtomic(`${path}/${id}.json`, JSON.stringify(value, null, 2));
 }
 
 async function removeJson(dir: string, id: string): Promise<void> {
@@ -747,7 +807,7 @@ export async function saveAgentMemory(
 ): Promise<void> {
   const dir = `${ROOT}/agent-memory`;
   if (!(await exists(dir, opts))) await mkdir(dir, { ...opts, recursive: true });
-  await writeTextFile(`${dir}/${agentId}.json`, JSON.stringify(entries, null, 2), opts);
+  await writeTextAtomic(`${dir}/${agentId}.json`, JSON.stringify(entries, null, 2));
 }
 
 export const listSchedules = () => listJson<Schedule>("schedules");
@@ -900,7 +960,7 @@ export async function writeBackup(bundle: Bundle, stamp: string): Promise<string
   const dir = `${ROOT}/exports`;
   if (!(await exists(dir, opts))) await mkdir(dir, { ...opts, recursive: true });
   const name = `harnessstation-backup-${stamp}.json`;
-  await writeTextFile(`${dir}/${name}`, JSON.stringify(bundle, null, 2), opts);
+  await writeTextAtomic(`${dir}/${name}`, JSON.stringify(bundle, null, 2));
   return `exports/${name}`;
 }
 
@@ -1033,6 +1093,6 @@ export async function exportChat(chat: Chat, format: "md" | "json" | "jsonl"): P
       : format === "jsonl"
         ? chatToJsonl(chat)
         : chatToMarkdown(chat);
-  await writeTextFile(`${dir}/${name}`, body, opts);
+  await writeTextAtomic(`${dir}/${name}`, body);
   return `exports/${name}`;
 }

@@ -34,7 +34,6 @@ verify against each project before relying on it for a commercial release.*
 | [@mlc-ai/web-llm](https://github.com/mlc-ai/web-llm) | In-browser model inference (WebGPU) | Apache-2.0 |
 | [kokoro-js](https://github.com/hexgrad/kokoro) / Hugging Face Transformers.js | Local TTS / STT in the browser | Apache-2.0 |
 | Whisper (Xenova/whisper-\* models) | Browser speech-to-text | model-specific |
-| [v86](https://github.com/copy/v86) | x86→WebAssembly emulator (in-browser Linux VM) | **BSD-2-Clause** (free for commercial use) |
 | llama.cpp (llama-server, supervised by the app) | Local GGUF inference | MIT |
 | [Pyodide](https://pyodide.org) | Python in the browser | MPL-2.0 |
 

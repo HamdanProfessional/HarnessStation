@@ -1,30 +1,41 @@
-import { useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, memo, Suspense, useCallback, useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
 import { Markdown } from "./Markdown";
 import { Canvas } from "./Canvas";
 import { prettyName } from "../lib/format";
 import { formatCost, messageCost } from "../lib/cost";
 import { fileToAttachment, extractArtifact } from "../lib/attach";
 import { startRecording, type Recorder } from "../lib/audio";
-import type { Attachment, Chat } from "../lib/types";
+import type { Attachment, Chat, Message } from "../lib/types";
 import { useStore } from "../lib/store";
+import { isWeb } from "../lib/web";
 import { ensureWhisper, transcribePath } from "../lib/whisper";
-import { IconX, IconSpeaker, LogoMark } from "./icons";
+import { IconArrowUp, IconMic, IconPaperclip, IconRefresh, IconSpeaker, IconStop, IconX, LogoMark } from "./icons";
+import { anyProviderReady, chatReady, isSimpleMode } from "../lib/setup";
 import { useMicAvailable, type MicStatus } from "../lib/micDetect";
 import { FirstRunKey } from "./FirstRunKey";
-import { InlineBrowser } from "./InlineBrowser";
 import { AskUserPrompt } from "./AskUserPrompt";
 import { MultiAgentBar } from "./MultiAgentBar";
-import { TrajectoryView } from "./TrajectoryView";
+// Opened by the Trace button, not needed to paint a conversation.
+const TrajectoryView = lazy(() =>
+  import("./TrajectoryView").then((m) => ({ default: m.TrajectoryView })),
+);
 import { SnippetPicker, SNIPPET_PICKER_MAX } from "./SnippetPicker";
 import { applySnippet, findSnippetTrigger, filterSnippets, type SnippetTrigger } from "../lib/snippets";
 import { planScroll, prefersReducedMotion } from "../lib/autoscroll";
 import { initialFrom, expandFrom, anchorScroll } from "../lib/transcriptWindow";
 
+// The browser dock is opt-in; its webview wiring has no place in the first frame.
+const InlineBrowser = lazy(() =>
+  import("./InlineBrowser").then((m) => ({ default: m.InlineBrowser })),
+);
+
+// Everyday asks first: the person reading these may never have used an AI
+// chat, and a Python script tells them the app isn't for them.
 const STARTER_PROMPTS = [
+  "Help me write a friendly but firm email declining a meeting.",
+  "Plan a relaxed 3-day trip to Lisbon on a budget.",
+  "Explain how compound interest works, with a simple example.",
   "Summarize the latest news on a topic I choose, with sources.",
-  "Write a Python script that renames files in a folder by date.",
-  "Explain this error message and how to fix it.",
-  "Draft a friendly but firm email declining a meeting.",
 ];
 
 /** If the whole message is a JSON object/array, return it pretty-printed; else null. */
@@ -212,6 +223,35 @@ function ToolResult({
  * ("Running read file...", "Conversation too long — summarising and
  * retrying..."), so this is a second reader of it rather than new state.
  */
+function TodoPanel({ todos, onClear }: { todos: NonNullable<Chat["todos"]>; onClear: () => void }) {
+  const done = todos.filter((t) => t.status === "done").length;
+  const mark: Record<string, string> = {
+    done: "✓",
+    in_progress: "●",
+    pending: "○",
+    cancelled: "×",
+  };
+  return (
+    <div className="todo-panel" role="list" aria-label="Task list">
+      <div className="todo-head">
+        <span>Plan</span>
+        <span className="hint">
+          {done}/{todos.length}
+        </span>
+        <button className="icon-btn todo-clear" title="Clear task list" onClick={onClear}>
+          <IconX size={11} />
+        </button>
+      </div>
+      {todos.map((t) => (
+        <div key={t.id} className={`todo-row todo-${t.status}`} role="listitem">
+          <span className="todo-mark" aria-hidden="true">{mark[t.status] ?? "○"}</span>
+          <span>{t.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Working({ activity }: { activity: string | null }) {
   return (
     <div className="working" role="status" aria-live="polite">
@@ -225,21 +265,213 @@ function Working({ activity }: { activity: string | null }) {
   );
 }
 
+interface MessageRowProps {
+  message: Message;
+  index: number;
+  isLast: boolean;
+  streaming: boolean;
+  mode: Chat["mode"];
+  agentName?: string;
+  model: string;
+  toolName?: string;
+  editing: boolean;
+  draft: string;
+  onStartEdit: (id: string, index: number, text: string) => void;
+  onDraftChange: (text: string) => void;
+  onEditSave: (index: number, id: string) => void;
+  onEditCancel: () => void;
+}
+
+/**
+ * One transcript row, memoised on its message object.
+ *
+ * A streaming turn replaces only the last message object; every earlier row
+ * keeps its identity and skips rendering entirely. Before this, each token
+ * re-ran the whole transcript — artifact detection, tool cards, metadata — and
+ * only the markdown renderer bailed out.
+ */
+const MessageRow = memo(function MessageRow({
+  message: m,
+  index,
+  isLast,
+  streaming,
+  mode,
+  agentName,
+  model,
+  toolName,
+  editing,
+  draft,
+  onStartEdit,
+  onDraftChange,
+  onEditSave,
+  onEditCancel,
+}: MessageRowProps) {
+  const deleteItem = useStore((s) => s.deleteItem);
+  const branchAt = useStore((s) => s.branchAt);
+  const rewindTo = useStore((s) => s.rewindTo);
+
+  if (m.role === "tool") {
+    return (
+      <ToolResult
+        name={toolName}
+        content={m.content}
+        attachments={m.attachments}
+        onDelete={streaming ? undefined : () => void deleteItem(index, "message")}
+      />
+    );
+  }
+
+  if (editing) {
+    return (
+      <div className="msg user">
+        <div className="msg-role">Edit message</div>
+        <textarea
+          className="chat-input"
+          rows={3}
+          value={draft}
+          onChange={(e) => onDraftChange(e.target.value)}
+        />
+        <div className="msg-actions">
+          <button
+            className="btn primary small"
+            onClick={() => onEditSave(index, m.id ?? `idx-${index}`)}
+          >
+            Save &amp; regenerate
+          </button>
+          <button className="btn small" onClick={onEditCancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const hasText = m.content.trim().length > 0;
+  const artifact = m.role === "assistant" ? extractArtifact(m.content) : null;
+  const json = m.role === "assistant" ? prettyJson(m.content) : null;
+
+  return (
+    <div
+      className={`msg ${m.role} ${m.author && mode === "battle" ? "battle-col" : ""} ${
+        // Only the newest message animates in. Marking it here rather than with
+        // :last-child because the transcript's last node is often a tool result
+        // or the Working indicator, not a .msg.
+        isLast ? "msg-new" : ""
+      }`}
+    >
+      <div className="msg-role">
+        {m.role === "user" ? "You" : m.author ?? agentName ?? "Assistant"}
+        {!streaming && (
+          <span className="msg-hover-actions">
+            {m.role === "user" && (
+              <button
+                className="msg-act"
+                onClick={() => onStartEdit(m.id ?? `idx-${index}`, index, m.content)}
+              >
+                Edit
+              </button>
+            )}
+            {m.role === "assistant" && m.content.trim() && (
+              <button className="msg-act" title="Read aloud" onClick={() => speak(m.content)}>
+                Speak
+              </button>
+            )}
+            <button className="msg-act" title="Fork the chat here" onClick={() => branchAt(index)}>
+              Branch
+            </button>
+            <button
+              className="msg-act msg-act-danger"
+              title="Delete this message and everything after it (a snapshot is saved first, so it's reversible)"
+              onClick={() => void rewindTo(index)}
+            >
+              Rewind
+            </button>
+            <button
+              className="msg-act msg-act-danger"
+              title="Delete just this message from context"
+              onClick={() =>
+                void deleteItem(
+                  index,
+                  m.role === "assistant" && (m.toolCalls?.length || m.reasoning)
+                    ? "content"
+                    : "message",
+                )
+              }
+            >
+              Delete
+            </button>
+          </span>
+        )}
+      </div>
+      {m.attachments?.map((a, k) =>
+        a.kind === "text" ? (
+          <span key={k} className="att-chip att-chip-msg">
+            {a.name}
+          </span>
+        ) : (
+          <MediaAttachment key={k} a={a} />
+        ),
+      )}
+      {m.reasoning && m.role === "assistant" && (
+        <Reasoning
+          text={m.reasoning}
+          onDelete={streaming ? undefined : () => void deleteItem(index, "reasoning")}
+        />
+      )}
+      {m.toolCalls?.map((c) => (
+        <ToolCall
+          key={c.id}
+          name={c.name}
+          args={c.arguments}
+          onDelete={streaming ? undefined : () => void deleteItem(index, { toolCallId: c.id })}
+        />
+      ))}
+      {(hasText || m.role === "user" || (!m.toolCalls?.length && streaming)) && (
+        <div className="msg-content">
+          {m.role === "assistant" ? (
+            json ? (
+              <pre className="code-view">{json}</pre>
+            ) : (
+              <Markdown>{m.content}</Markdown>
+            )
+          ) : (
+            m.content
+          )}
+        </div>
+      )}
+      {artifact && <Canvas artifact={artifact} />}
+      {m.role === "assistant" && !streaming && <MsgMeta model={model} m={m} />}
+    </div>
+  );
+});
+
 export function ChatWindow() {
-  const { chats, currentId, streaming, activity, error, clearError, branchAt, editUserMessage, rewindTo, deleteItem, agents, settings, browserDock, setView, updateChatById } =
+  const { chats, currentId, streaming, activity, error, clearError, agents, settings, browserDock, setView, updateChatById } =
     useStore();
-  const [editIdx, setEditIdx] = useState<number | null>(null);
-  /**
-   * The id of the message being edited, held alongside its index.
-   *
-   * editUserMessage takes an index, so the index has to be kept. But if a
-   * message is deleted while the edit box is open, that index now points at a
-   * different message and "Save & regenerate" would rewrite the wrong one.
-   * Checking the id too means the edit is abandoned instead.
-   */
-  const [editId, setEditId] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
   const [showTrace, setShowTrace] = useState(false);
+  /** Edit state lives here, not in the row: the row can unmount when the
+   *  transcript window slides, and a draft should survive that. The callbacks
+   *  are stable so every other row still bails out of re-rendering. */
+  const [edit, setEdit] = useState<{ id: string; index: number; text: string } | null>(null);
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  const startEdit = useCallback(
+    (id: string, index: number, text: string) => setEdit({ id, index, text }),
+    [],
+  );
+  const changeEdit = useCallback(
+    (text: string) => setEdit((e) => (e ? { ...e, text } : e)),
+    [],
+  );
+  const cancelEdit = useCallback(() => setEdit(null), []);
+  const saveEdit = useCallback((index: number, id: string) => {
+    const e = editRef.current;
+    setEdit(null);
+    // If the row moved because a message before it was deleted, `index` is the
+    // current one; the id check abandons the edit if that message is gone.
+    if (!e || e.id !== id) return;
+    void useStore.getState().editUserMessage(index, e.text);
+  }, []);
   const chat = chats.find((c) => c.id === currentId);
   /** Voice-first is the default empty state. The "Type instead" link toggles
    *  to the text-mode starter prompts. Persisted per-chat so a user who
@@ -294,6 +526,7 @@ export function ChatWindow() {
   useEffect(() => {
     setWindowFrom(null);
     windowAnchor.current = null;
+    setEdit(null);
   }, [chat?.id]);
 
   // Which chat this scroller last painted. Switching chats has to jump rather
@@ -305,6 +538,14 @@ export function ChatWindow() {
     if (!el) return;
     const firstPaint = paintedChat.current !== (chat?.id ?? null);
     paintedChat.current = chat?.id ?? null;
+
+    // An empty chat is a page read from the top (setup cards, starter prompts),
+    // not a transcript to follow. Pinning it to the bottom scrolled the heading
+    // off screen whenever the setup cards were taller than the window.
+    if (!chat?.messages.length) {
+      el.scrollTop = 0;
+      return;
+    }
 
     const { scroll, behavior } = planScroll({
       viewport: el,
@@ -318,11 +559,16 @@ export function ChatWindow() {
   if (!chat) return <main className="chat-main" />;
 
   const agentName = chat.agentId ? agents.find((a) => a.id === chat.agentId)?.name : undefined;
+  const simple = isSimpleMode(settings);
+  const brandHeading = "What can I help with?";
+  const privacyLine = isWeb()
+    ? "Ask questions, write, plan and get things done. No account, and your chats stay in this browser."
+    : "Ask questions, write, plan and get things done. No account, and your chats stay on this computer.";
 
   return (
     <main className="chat-main">
       <MultiAgentBar />
-      {chat.messages.length > 0 && (
+      {chat.messages.length > 0 && !simple && (
         <button
           className="traj-open-btn"
           title="Trajectory — trace every step of this run"
@@ -332,18 +578,21 @@ export function ChatWindow() {
           ⤳ Trace
         </button>
       )}
-      {showTrace && <TrajectoryView chat={chat} onClose={() => setShowTrace(false)} />}
+      {showTrace && (
+        <Suspense fallback={null}>
+          <TrajectoryView chat={chat} onClose={() => setShowTrace(false)} />
+        </Suspense>
+      )}
+      {chat.planMode && <div className="plan-banner">Plan mode — read-only investigation</div>}
+      {chat.todos && chat.todos.length > 0 && (
+        <TodoPanel todos={chat.todos} onClear={() => updateChatById(chat.id, { todos: [] })} />
+      )}
       <div className={`messages ${chat.mode === "battle" ? "battle" : ""}`} ref={scrollRef} onScroll={onMessagesScroll}>
         {chat.messages.length === 0 && (() => {
-          const provider = settings.providers.find((p) => p.id === chat.providerId);
-          const isLocal = provider ? /localhost|127\.0\.0\.1/.test(provider.baseUrl) : false;
-          const currentReady = !!provider && !!chat.model && (isLocal || provider.apiKey.trim() !== "");
-          // The user has ANY key on file — they're set up, just not necessarily
-          // on this chat's provider. Show the starter prompts and let them pick
-          // a model in the right rail rather than nagging them to add a key
-          // they already have.
-          const anyKey = settings.providers.some((p) => /localhost|127\.0\.0\.1/.test(p.baseUrl) || p.apiKey.trim() !== "");
-          const ready = currentReady || anyKey;
+          const currentReady = chatReady(settings, chat);
+          // Set up at all — just not necessarily on this chat's provider. See
+          // anyProviderReady for why localhost doesn't count in a browser tab.
+          const ready = currentReady || anyProviderReady(settings, isWeb());
           // Voice-first is THE default. The brand promise is hands-free, and the
           // top of the empty state is the strongest piece of real estate in the
           // app. Text mode is still here, but one click away rather than equal.
@@ -365,23 +614,18 @@ export function ChatWindow() {
             <div className="empty-state">
               {!ready ? (
                 <>
-                  <LogoMark size={46} />
-                  <h2>Your AI chat. Your machine. Your keys.</h2>
-                  <p>
-                    Give any model real tools — your files, a terminal, the web and a browser —
-                    without an account and without your conversations leaving this computer.
-                  </p>
+                  <LogoMark size={44} />
+                  <h2>Your private AI assistant</h2>
+                  <p>{privacyLine}</p>
+                  <p className="empty-hint">Choose how to run your AI. You can change this any time.</p>
                   <FirstRunKey />
                 </>
               ) : resolvedTextMode ? (
                 <>
-                  <LogoMark size={46} />
-                  <h2>Your AI chat. Your machine. Your keys.</h2>
-                  <p>
-                    Give any model real tools — your files, a terminal, the web and a browser —
-                    without an account and without your conversations leaving this computer.
-                  </p>
-                  <p className="empty-hint">Try one of these to get started:</p>
+                  <LogoMark size={44} />
+                  <h2>{brandHeading}</h2>
+                  <p>{privacyLine}</p>
+                  <p className="empty-hint">Try one of these:</p>
                   <div className="prompt-chips">
                     {STARTER_PROMPTS.map((p) => (
                       <button key={p} className="prompt-chip" onClick={() => composerRef.current?.setDraft(p)}>
@@ -391,8 +635,7 @@ export function ChatWindow() {
                   </div>
                   {!currentReady && (
                     <p className="hint">
-                      <b>Pick a model in the right panel</b> — your key is set, just on a
-                      different provider than this chat's default.
+                      <b>Pick a model from the menu at the top</b> to start this chat.
                     </p>
                   )}
                   <button className="link-btn empty-voice-link" onClick={toggleTextMode}>
@@ -458,159 +701,33 @@ export function ChatWindow() {
                 </button>
               )}
               {chat.messages.slice(from).map((m, k) => {
-            const i = from + k;
-            // Key by identity, not position. Keyed by index, deleting a message
-            // made React reuse each component for whatever slid into its slot,
-            // so expanded tool cards collapsed and collapsed ones opened. Ids
-            // are assigned on append and backfilled on load; the index fallback
-            // only covers a message that somehow has neither.
-            const key = m.id ?? `idx-${i}`;
-            if (m.role === "tool") {
-              return (
-                <ToolResult
-                  key={key}
-                  name={callName[m.toolCallId ?? ""]}
-                  content={m.content}
-                  attachments={m.attachments}
-                  onDelete={streaming ? undefined : () => void deleteItem(i, "message")}
-                />
-              );
-            }
-            const hasText = m.content.trim().length > 0;
-            const artifact = m.role === "assistant" ? extractArtifact(m.content) : null;
-            if (editIdx === i && editId === key) {
-              return (
-                <div key={key} className="msg user">
-                  <div className="msg-role">Edit message</div>
-                  <textarea
-                    className="chat-input"
-                    rows={3}
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
+                const i = from + k;
+                // Key by identity, not position. Keyed by index, deleting a message
+                // made React reuse each component for whatever slid into its slot,
+                // so expanded tool cards collapsed and collapsed ones opened. Ids
+                // are assigned on append and backfilled on load; the index fallback
+                // only covers a message that somehow has neither.
+                const key = m.id ?? `idx-${i}`;
+                return (
+                  <MessageRow
+                    key={key}
+                    message={m}
+                    index={i}
+                    isLast={i === chat.messages.length - 1}
+                    streaming={streaming}
+                    mode={chat.mode}
+                    agentName={agentName}
+                    model={chat.model}
+                    toolName={m.role === "tool" ? callName[m.toolCallId ?? ""] : undefined}
+                    editing={edit?.id === key}
+                    draft={edit?.id === key ? edit.text : ""}
+                    onStartEdit={startEdit}
+                    onDraftChange={changeEdit}
+                    onEditSave={saveEdit}
+                    onEditCancel={cancelEdit}
                   />
-                  <div className="msg-actions">
-                    <button
-                      className="btn primary small"
-                      onClick={() => {
-                        setEditIdx(null);
-                        setEditId(null);
-                        void editUserMessage(i, editText);
-                      }}
-                    >
-                      Save &amp; regenerate
-                    </button>
-                    <button
-                      className="btn small"
-                      onClick={() => {
-                        setEditIdx(null);
-                        setEditId(null);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-            return (
-              <div
-                key={key}
-                className={`msg ${m.role} ${m.author && chat.mode === "battle" ? "battle-col" : ""} ${
-                  // Only the newest message animates in. Marking it here rather
-                  // than with :last-child because the transcript's last node is
-                  // often a tool result or the Working indicator, not a .msg.
-                  i === chat.messages.length - 1 ? "msg-new" : ""
-                }`}
-              >
-                <div className="msg-role">
-                  {m.role === "user" ? "You" : m.author ?? agentName ?? "Assistant"}
-                  {!streaming && (
-                    <span className="msg-hover-actions">
-                      {m.role === "user" && (
-                        <button
-                          className="msg-act"
-                          onClick={() => {
-                            setEditIdx(i);
-                            setEditId(key);
-                            setEditText(m.content);
-                          }}
-                        >
-                          Edit
-                        </button>
-                      )}
-                      {m.role === "assistant" && m.content.trim() && (
-                        <button className="msg-act" title="Read aloud" onClick={() => speak(m.content)}>
-                          Speak
-                        </button>
-                      )}
-                      <button className="msg-act" title="Fork the chat here" onClick={() => branchAt(i)}>
-                        Branch
-                      </button>
-                      <button
-                        className="msg-act msg-act-danger"
-                        title="Delete this message and everything after it (a snapshot is saved first, so it's reversible)"
-                        onClick={() => void rewindTo(i)}
-                      >
-                        Rewind
-                      </button>
-                      <button
-                        className="msg-act msg-act-danger"
-                        title="Delete just this message from context"
-                        onClick={() =>
-                          void deleteItem(
-                            i,
-                            m.role === "assistant" && (m.toolCalls?.length || m.reasoning)
-                              ? "content"
-                              : "message",
-                          )
-                        }
-                      >
-                        Delete
-                      </button>
-                    </span>
-                  )}
-                </div>
-                {m.attachments?.map((a, k) =>
-                  a.kind === "text" ? (
-                    <span key={k} className="att-chip att-chip-msg">
-                      {a.name}
-                    </span>
-                  ) : (
-                    <MediaAttachment key={k} a={a} />
-                  ),
-                )}
-                {m.reasoning && m.role === "assistant" && (
-                  <Reasoning
-                    text={m.reasoning}
-                    onDelete={streaming ? undefined : () => void deleteItem(i, "reasoning")}
-                  />
-                )}
-                {m.toolCalls?.map((c) => (
-                  <ToolCall
-                    key={c.id}
-                    name={c.name}
-                    args={c.arguments}
-                    onDelete={streaming ? undefined : () => void deleteItem(i, { toolCallId: c.id })}
-                  />
-                ))}
-                {(hasText || m.role === "user" || (!m.toolCalls?.length && streaming)) && (
-                  <div className="msg-content">
-                    {m.role === "assistant" ? (
-                      prettyJson(m.content) ? (
-                        <pre className="code-view">{prettyJson(m.content)}</pre>
-                      ) : (
-                        <Markdown>{m.content}</Markdown>
-                      )
-                    ) : (
-                      m.content
-                    )}
-                  </div>
-                )}
-                {artifact && <Canvas artifact={artifact} />}
-                {m.role === "assistant" && !streaming && <MsgMeta model={chat.model} m={m} />}
-              </div>
-            );
-            })}
+                );
+              })}
             </>
           );
         })()}
@@ -628,7 +745,11 @@ export function ChatWindow() {
       </div>
       {/* Below the thread and above the composer — inside the conversation, but
           deliberately *not* inside the scrolling list. See InlineBrowser. */}
-      {browserDock && <InlineBrowser />}
+      {browserDock && (
+        <Suspense fallback={null}>
+          <InlineBrowser />
+        </Suspense>
+      )}
       {/* A paused turn waiting on an answer. Above the composer and outside the
           scrolling list, so it cannot scroll away while it is blocking. */}
       <AskUserPrompt chatId={chat.id} />
@@ -661,6 +782,14 @@ export type ComposerHandle = {
 function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<ComposerHandle | null> }) {
   const { streaming, sendMessage, regenerate, stop, compactChat, setView, updateChatById } = useStore();
   const templates = useStore((s) => s.templates);
+  const settings = useStore((s) => s.settings);
+  const setupOpen = useStore((s) => s.setupOpen);
+  const setSetupOpen = useStore((s) => s.setSetupOpen);
+  const simple = isSimpleMode(settings);
+  const ready = chatReady(settings, chat);
+  /** Send was pressed before any AI was connected: the draft is kept, setup
+   *  opens, and the message goes out by itself once the chat can answer. */
+  const [queued, setQueued] = useState(false);
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [recorder, setRecorder] = useState<Recorder | null>(null);
@@ -708,12 +837,30 @@ function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<Co
   const submit = () => {
     const text = draft.trim();
     if ((!text && !attachments.length) || streaming) return;
+    // Nothing connected yet: open setup rather than send into an error. The
+    // draft stays put, so nothing typed is lost if they close the dialog.
+    if (!ready) {
+      setQueued(true);
+      setSetupOpen(true);
+      return;
+    }
+    setQueued(false);
     const atts = attachments;
     setDraft("");
     setAttachments([]);
     setTrigger(null);
     void sendMessage(text, atts.length ? atts : undefined);
   };
+
+  // Setup finished with a message waiting: send it. Setup closed without
+  // finishing: forget the intent, keep the draft.
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!queued) return;
+    if (ready) submitRef.current();
+    else if (!setupOpen) setQueued(false);
+  }, [queued, ready, setupOpen]);
 
   const addFiles = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -802,7 +949,8 @@ function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<Co
           <textarea
             ref={inputRef}
             className="composer-input"
-            placeholder="Type a message — / for saved prompts  (Enter to send, Shift+Enter for newline, drop files to attach)"
+            placeholder={simple ? "Ask anything…" : "Ask anything — type / for saved prompts"}
+            aria-label="Message"
             value={draft}
             rows={2}
             aria-expanded={!!trigger}
@@ -869,16 +1017,23 @@ function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<Co
           )}
           <div className="composer-actions">
             <div className="composer-left">
-              <button className="btn ghost" onClick={() => fileRef.current?.click()} title="Attach files or images">
-                Attach
+              <button
+                className="btn ghost composer-tool"
+                onClick={() => fileRef.current?.click()}
+                title="Attach files or images"
+                aria-label="Attach files or images"
+              >
+                <IconPaperclip size={16} />
               </button>
               <button
-                className={`btn ghost ${recorder ? "danger" : ""}`}
+                className={`btn ghost composer-tool ${recorder ? "recording" : ""}`}
                 onClick={() => void toggleDictation()}
                 disabled={!!voiceState}
-                title="Voice dictation (local whisper model)"
+                title={recorder ? "Stop and type what I said" : "Speak instead of typing"}
+                aria-label={recorder ? "Stop dictation" : "Dictate a message"}
+                aria-pressed={!!recorder}
               >
-                {recorder ? "Stop rec" : "Dictate"}
+                {recorder ? <IconStop size={16} /> : <IconMic size={16} />}
               </button>
               {/* Persistent voice-mode entry point. Distinct from "Dictate" —
                   this opens the full hands-free voice session, not a one-shot
@@ -899,13 +1054,13 @@ function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<Co
                 aria-label="Open voice mode"
                 aria-pressed={!!chat.voiceMode}
               >
-                <IconSpeaker size={14} /> Voice
+                <IconSpeaker size={16} /> <span className="composer-tool-label">Voice chat</span>
               </button>
             </div>
             <div className="composer-right">
               {streaming ? (
-                <button className="btn danger" onClick={stop}>
-                  Stop
+                <button className="btn composer-send stop" onClick={stop} title="Stop answering" aria-label="Stop answering">
+                  <IconStop size={16} />
                 </button>
               ) : (
                 <>
@@ -926,16 +1081,23 @@ function Composer({ chat, composerRef }: { chat: Chat; composerRef: RefObject<Co
                       {compacting ? "Compacting…" : "Compact"}
                     </button>
                   )}
+                  {chat.messages.length > 0 && (
+                    <button
+                      className="btn ghost composer-retry"
+                      onClick={() => void regenerate()}
+                      title="Get a new answer to your last message"
+                    >
+                      <IconRefresh size={14} /> Retry
+                    </button>
+                  )}
                   <button
-                    className="btn ghost"
-                    onClick={() => void regenerate()}
-                    disabled={!chat.messages.length}
-                    title="Regenerate last response"
+                    className="btn primary composer-send"
+                    onClick={submit}
+                    disabled={!draft.trim() && !attachments.length}
+                    title="Send (Enter)"
+                    aria-label="Send"
                   >
-                    Regen
-                  </button>
-                  <button className="btn primary" onClick={submit} disabled={!draft.trim() && !attachments.length}>
-                    Send
+                    <IconArrowUp size={18} />
                   </button>
                 </>
               )}

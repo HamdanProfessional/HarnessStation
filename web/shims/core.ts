@@ -65,11 +65,3 @@ export function registerCommand(cmd: string, handler: Handler): void {
   handlers[cmd] = handler;
 }
 
-// The app occasionally imports these names from api/core; harmless stubs keep
-// those imports resolving.
-export function transformCallback(cb: unknown): number {
-  void cb;
-  return 0;
-}
-
-export const convertFileSrc = (path: string): string => path;

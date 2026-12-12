@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { fetch } from "@tauri-apps/plugin-http";
 import { BROWSER_TOOLS, isBrowserTool, runBrowserTool } from "./browserTools";
 import { MCP_GATEWAY_TOOLS } from "./mcpGateway";
-import type { Tool, ToolSet } from "./types";
+import type { TodoItem, Tool, ToolSet } from "./types";
 import { capOutput, PREVIEW, readStash } from "./toolOutputStore";
+import { planPatches } from "./patch";
 
 /** Ready-made tool sets shipped with the app (always available, non-deletable). */
 /** The four media-generation tools, which stand or fall together (one engine config powers all). */
@@ -44,6 +45,7 @@ export const BUILTIN_TOOLSETS: ToolSet[] = [
     toolIds: [
       "grep_files",
       "edit_file",
+      "apply_patch",
       "read_file",
       "write_file",
       "create_folder",
@@ -52,6 +54,11 @@ export const BUILTIN_TOOLSETS: ToolSet[] = [
       "find_files",
       "run_terminal",
     ],
+  },
+  {
+    id: "builtin-planning",
+    name: "Planning",
+    toolIds: ["todo_write"],
   },
   {
     id: "builtin-selfservice",
@@ -74,6 +81,30 @@ export const BUILTIN_TOOLSETS: ToolSet[] = [
     toolIds: ["telegram_send", "discord_send"],
   },
 ];
+
+/**
+ * Tools that only observe. Plan mode offers exactly these, so "investigate and
+ * propose a plan" cannot quietly turn into an edit. MCP discovery is allowed;
+ * `mcp_call`, `enable_tool` and every write/terminal/browser action are not.
+ */
+export const PLAN_MODE_TOOL_IDS = new Set([
+  "ask_user",
+  "todo_write",
+  "read_tool_output",
+  "read_file",
+  "list_folder",
+  "find_files",
+  "grep_files",
+  "web_search",
+  "fetch_page",
+  "get_current_time",
+  "find_tools",
+  "list_secrets",
+  "use_skill",
+  "mcp_servers",
+  "mcp_tools",
+  "mcp_describe",
+]);
 
 export interface FsEntry {
   name: string;
@@ -136,6 +167,40 @@ export const BUILTIN_TOOLS: Tool[] = [
       required: ["question"],
     },
     code: "", // handled directly in executeTool — it waits on the UI
+    builtin: true,
+  },
+  {
+    id: "todo_write",
+    name: "todo_write",
+    description:
+      "Create or replace the task list shown above the conversation. Use it for work that takes several steps: keep items concrete, mark exactly one in_progress, and update statuses as you finish each one." +
+      "\n\nUsage:" +
+      "\n- Send the whole list each time; it replaces the previous one." +
+      "\n- Keep the same ids when updating an existing item so the UI can track it." +
+      "\n- Mark an item done as soon as its work is complete; do not wait until the end." +
+      "\n- An empty list clears the panel. Use cancelled for work the user abandons.",
+    parameters: {
+      type: "object",
+      properties: {
+        todos: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Stable short id, e.g. t1" },
+              text: { type: "string", description: "One concrete task" },
+              status: {
+                type: "string",
+                enum: ["pending", "in_progress", "done", "cancelled"],
+              },
+            },
+            required: ["id", "text", "status"],
+          },
+        },
+      },
+      required: ["todos"],
+    },
+    code: "", // handled directly in executeTool — it updates the chat's todo list
     builtin: true,
   },
   {
@@ -520,6 +585,36 @@ await ctx.fs.write(args.path, next);
 return "Edited " + args.path + " (" + count + " replacement" + (count > 1 ? "s" : "") + ")";`,
     builtin: true,
   },
+  {
+    id: "apply_patch",
+    name: "apply_patch",
+    description:
+      "Apply exact-text changes to one or more files in a single all-or-nothing call. Use this for a multi-file edit; use edit_file for a single change." +
+      "\n\nUsage:" +
+      "\n- Read every file first. `old_text` must match exactly once per change; include surrounding context when a line is not unique." +
+      "\n- Changes to the same file are applied in order." +
+      "\n- If any file is missing or any snippet is absent/ambiguous, nothing is written and the errors list every bad change.",
+    parameters: {
+      type: "object",
+      properties: {
+        changes: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "File path relative to the working dir" },
+              old_text: { type: "string", description: "Exact text to replace" },
+              new_text: { type: "string", description: "Replacement text" },
+            },
+            required: ["path", "old_text", "new_text"],
+          },
+        },
+      },
+      required: ["changes"],
+    },
+    code: "", // handled directly in executeToolInner — needs all-or-nothing fs writes
+    builtin: true,
+  },
   // `wikipedia` was removed deliberately: it is web_search + fetch_page with a
   // single-site special case baked in. The general pair reaches the same
   // summary, works for every site, and costs one less schema in every request.
@@ -749,7 +844,32 @@ export async function executeTool(
   media?: import("./media").MediaConfig,
   target?: import("./toolDiscovery").ToolTarget,
   sessionId?: string,
+  onTodos?: (todos: TodoItem[]) => void,
 ): Promise<string> {
+  if (tool.id === "todo_write") {
+    const raw = Array.isArray(args.todos) ? args.todos : [];
+    const statuses = new Set(["pending", "in_progress", "done", "cancelled"]);
+    const todos: TodoItem[] = [];
+    for (const item of raw.slice(0, 200)) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      const text = typeof row.text === "string" ? row.text.trim() : "";
+      const status = typeof row.status === "string" && statuses.has(row.status) ? row.status : "pending";
+      if (!text) continue;
+      todos.push({
+        id: (typeof row.id === "string" && row.id.trim()) || `t${todos.length + 1}`,
+        text: text.slice(0, 500),
+        status: status as TodoItem["status"],
+      });
+    }
+    if (!onTodos) return "Todo list updated, but this context has no visible task panel.";
+    onTodos(todos);
+    if (!todos.length) return "Todo list cleared.";
+    return [
+      `Todo list updated (${todos.length}):`,
+      ...todos.map((t) => `- [${t.status}] ${t.text}`),
+    ].join("\n");
+  }
   if (tool.id === "ask_user") {
     // Blocks until the user clicks. Deliberately outside the 30s sandbox
     // timeout below — a person is allowed to take longer than a script.
@@ -836,6 +956,37 @@ async function executeToolInner(
   if (tool.id === "side_panel") {
     const { setSidePanel } = await import("./sidePanel");
     return setSidePanel(args, cwd);
+  }
+
+  if (tool.id === "apply_patch") {
+    const raw = Array.isArray(args.changes) ? args.changes : [];
+    const changes = raw
+      .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
+      .map((c) => ({
+        path: String(c.path ?? ""),
+        oldText: String(c.old_text ?? ""),
+        newText: String(c.new_text ?? ""),
+      }));
+    if (!changes.length) return "Error: changes[] is empty; nothing to apply.";
+    const fs = makeFs(cwd);
+    const files: Record<string, string> = {};
+    for (const change of changes) {
+      const path = change.path.trim();
+      if (!path || path in files) continue;
+      try {
+        files[path] = await fs.read(path);
+      } catch {
+        return `Error: could not read ${path}; no changes were applied.`;
+      }
+    }
+    const plan = planPatches(files, changes);
+    if (plan.errors.length) {
+      return ["Error: no changes were applied.", ...plan.errors.map((e) => `- ${e}`)].join("\n");
+    }
+    for (const file of plan.plans) await fs.write(file.path, file.content);
+    return `Applied ${changes.length} change(s) across ${plan.plans.length} file(s): ${plan.plans
+      .map((p) => p.path)
+      .join(", ")}`;
   }
 
   if (tool.id === "find_tools" || tool.id === "enable_tool") {

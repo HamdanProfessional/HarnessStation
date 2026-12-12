@@ -247,6 +247,14 @@ describe("an explicitly named port", () => {
     expect(cli.diagnose({ settings: {}, target, reachable: false })).toContain("18435");
   });
 
+  it("works before the app has ever written a config file", () => {
+    // `--port` points at any compatible server, so a missing ~/.harnessx must
+    // not block the CLI from talking to it.
+    const target = cli.apiTarget(null, "18435");
+    expect(target.explicit).toBe(true);
+    expect(cli.diagnose({ settings: null, target, reachable: true })).toBe("");
+  });
+
   it("keeps honouring the toggle when no port was given", () => {
     const settings = { localApi: { enabled: false, port: 11435 } };
     const target = cli.apiTarget(settings);

@@ -16,9 +16,10 @@ LM Studio, or a cloud one through your own API key — and the app gives it real
 tools: your files, a terminal, the web, a browser it can drive, knowledge, memory
 and a voice you can talk to.
 
-It runs as a desktop app on Windows and Linux, and — from the same codebase — in
-a browser tab with no install at all, where a real Linux kernel and real CPython
-run inside the page. See [trying it without installing](advanced/web).
+It runs in a browser tab with no install at all, where small models run on
+WebGPU and real CPython (Pyodide) runs inside the page. A desktop build for
+Windows and Linux adds native GGUF models, stdio MCP and the device mesh. See
+[trying it without installing](advanced/web).
 
 ## What that means in practice
 

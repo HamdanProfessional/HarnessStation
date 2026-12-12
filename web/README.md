@@ -1,11 +1,11 @@
 # HarnessStation on the web
 
-A browser build of the app that reuses the **entire** desktop `src/` tree. There
-is no forked UI — the same React code runs in both, and a feature added to the
-desktop appears here for free.
+The primary build of the app. It reuses the **entire** desktop `src/` tree —
+there is no forked UI — and small models run on WebGPU in the tab, so trying it
+needs no install, key or server.
 
 ```bash
-npm run web:dev        # http://localhost:5175
+npm run dev            # http://localhost:5175
 npm run web:build      # static site -> web/dist
 npm run web:preview
 ```
@@ -38,10 +38,13 @@ Runs in the browser, and verified end-to-end:
   SpeechSynthesis voices (`speak.ts`) as the system-voice equivalent.
 - **Storage** — settings, conversations and presets persist to OPFS; keys go in
   a browser secret store (`secret.ts`).
+- **In-browser models** — WebLLM runs small quantised models on WebGPU
+  (`providers/webllm.ts`), with the weights cached in the browser after the
+  first download. No install, no server, no API key.
 - Plus all the views, memory and knowledge.
 
-Runs client-side via an in-browser VM — no server, loaded into the user's own
-memory, over one sandboxed OPFS workspace:
+Runs client-side — no server, loaded into the user's own memory, over one
+sandboxed OPFS workspace:
 
 - **Files** — the file tools operate on a persistent workspace in OPFS
   (`vfs.ts`), sandboxed so a path can't escape into the app's own data.
@@ -50,15 +53,12 @@ memory, over one sandboxed OPFS workspace:
 - **Terminal** — a coreutils subset (`shell.ts`): ls, cat, echo, grep, pipes,
   redirection, `&&`/`;`, cd — over the same workspace. Fast to start, and enough
   for most file work.
-- **Full Linux** — a real kernel boots client-side in WebAssembly via v86
-  (`vm.ts`, kernel and BIOS images in `public/vm/`), behind the same seam as the
-  coreutils shell. Nothing is uploaded and no server is involved: the VM runs in
-  the user's own tab.
 
 Still genuinely can't run in a browser tab:
 
-- **Local models** — an https page can't reach `http://localhost` (mixed
-  content). Use a CORS-enabled or hosted endpoint.
+- **Native GGUF models and local servers** — WebGPU covers small in-tab models;
+  llama.cpp/Ollama/LM Studio need a native process (and an https page can't
+  reach `http://localhost` anyway).
 - **stdio MCP, device mesh, native in-app browser** — need a real OS process.
 - **Provider CORS** — a provider that doesn't send CORS headers needs a proxy.
 

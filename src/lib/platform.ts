@@ -25,10 +25,4 @@ export function os(): OsName {
   return cached;
 }
 
-export const isWindows = () => cached === "windows";
 export const isLinux = () => cached === "linux";
-
-/** Executable file name for the current platform. */
-export function exeName(base: string): string {
-  return cached === "windows" ? `${base}.exe` : base;
-}

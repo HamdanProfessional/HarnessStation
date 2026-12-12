@@ -8,9 +8,10 @@ import { basePrompt } from "./basePrompt";
 import { contextWindowOf } from "./modelFacts";
 import { isContextOverflow } from "./providers/overflow";
 import { isWeb } from "./web";
+import { chatReady, isNarrowScreen, isSimpleMode, modelChoices } from "./setup";
 import { os } from "./platform";
 import { buildParticipantContext } from "./multiAgent";
-import { BUILTIN_TOOLS, executeTool } from "./tools";
+import { BUILTIN_TOOLS, executeTool, PLAN_MODE_TOOL_IDS } from "./tools";
 import { runAgent, syntheticTools } from "./agents";
 import { runWorkflow } from "./workflow";
 import { computeNextRun } from "./schedule";
@@ -61,16 +62,34 @@ function withMessageIds(chat: Chat): Chat {
   return { ...chat, messages: chat.messages.map((m) => (m.id ? m : { ...m, id: uid() })) };
 }
 
-function newChatObj(settings: Settings): Chat {
+/**
+ * Which provider and model a new chat starts on.
+ *
+ * The first provider in settings, as always — unless it can't answer (a fresh
+ * install's first entry is a local llama.cpp server that may not exist). Then
+ * the chat the user is in, if that one works, and failing that the first model
+ * that does. Without this, connecting Gemini on day one would leave every
+ * *later* new chat pointed at the dead default.
+ */
+function startingModel(settings: Settings, current?: Chat): { providerId: string; model: string } {
   const p = settings.providers[0];
+  const first = { providerId: p?.id ?? "", model: p?.models[0] ?? "" };
+  if (chatReady(settings, first)) return first;
+  if (current && chatReady(settings, current)) return { providerId: current.providerId, model: current.model };
+  const choice = modelChoices(settings)[0];
+  return choice ? { providerId: choice.providerId, model: choice.model } : first;
+}
+
+function newChatObj(settings: Settings, current?: Chat): Chat {
+  const start = startingModel(settings, current);
   const now = new Date().toISOString();
   return {
     id: uid(),
     title: "New chat",
     createdAt: now,
     updatedAt: now,
-    providerId: p?.id ?? "",
-    model: p?.models[0] ?? "",
+    providerId: start.providerId,
+    model: start.model,
     systemPrompt: "",
     styleId: "normal",
     // New chats send no temperature: the server's sampler settings stand. The
@@ -89,6 +108,7 @@ export type View =
   | "voice"
   | "settings"
   | "models"
+  | "lab"
   | "discover"
   | "tools"
   | "workflows"
@@ -164,6 +184,12 @@ interface AppState {
   /** Right chat config panel visible (persisted across restarts). */
   configOpen: boolean;
   setConfigOpen: (open: boolean) => void;
+  /**
+   * The "set up your AI" dialog. Opened by Send when the chat can't answer yet
+   * (instead of an error) and by "Connect an AI service…" in the model menu.
+   */
+  setupOpen: boolean;
+  setSetupOpen: (open: boolean) => void;
   saveSettings: (s: Settings) => Promise<void>;
   /** Add or update a vault secret. `value` empty = keep the existing value (edit metadata only). */
   saveSecret: (meta: { ref: string; name: string; description: string }, value: string) => Promise<void>;
@@ -265,6 +291,13 @@ const readBoolPref = (key: string, fallback: boolean): boolean => {
     return v == null ? fallback : v === "1";
   } catch {
     return fallback;
+  }
+};
+const hasPref = (key: string): boolean => {
+  try {
+    return localStorage.getItem(key) != null;
+  } catch {
+    return false;
   }
 };
 const writeBoolPref = (key: string, value: boolean): void => {
@@ -396,6 +429,16 @@ export const useStore = create<AppState>((set, get) => ({
       messages: [],
     }));
     const first = stubs[0] ?? newChatObj(settings);
+    // Panels. On a phone both start closed: open, they cover the whole chat.
+    // In Simple mode the chat settings panel starts closed until the user opens
+    // it once; after that their own choice is remembered as before.
+    const panels: Partial<AppState> = {};
+    if (isNarrowScreen()) {
+      panels.sidebarOpen = false;
+      panels.configOpen = false;
+    } else if (!hasPref("hs-config-open") && isSimpleMode(settings)) {
+      panels.configOpen = false;
+    }
     // A brand-new chat has nothing on disk to read.
     const hydratedIds: Record<string, boolean> = stubs.length ? {} : { [first.id]: true };
     const counts: Record<string, number> = {};
@@ -417,25 +460,30 @@ export const useStore = create<AppState>((set, get) => ({
       skills,
       evals,
       currentId: first.id,
+      ...panels,
       ready: true,
       bootStatus: null,
     });
   },
 
-  setView: (view) => set({ view }),
+  // On a phone the sidebar covers the screen, so going somewhere closes it.
+  setView: (view) => set({ view, ...(isNarrowScreen() ? { sidebarOpen: false } : {}) }),
 
   browserDock: false,
   setBrowserDock: (browserDock) => set({ browserDock }),
   sidebarOpen: readBoolPref("hs-sidebar-open", true),
   setSidebarOpen: (open) => {
     writeBoolPref("hs-sidebar-open", open);
-    set({ sidebarOpen: open });
+    // Two drawers can't share a phone screen: opening one closes the other.
+    set({ sidebarOpen: open, ...(open && isNarrowScreen() ? { configOpen: false } : {}) });
   },
   configOpen: readBoolPref("hs-config-open", true),
   setConfigOpen: (open) => {
     writeBoolPref("hs-config-open", open);
-    set({ configOpen: open });
+    set({ configOpen: open, ...(open && isNarrowScreen() ? { sidebarOpen: false } : {}) });
   },
+  setupOpen: false,
+  setSetupOpen: (setupOpen) => set({ setupOpen }),
 
   saveSettings: async (settings) => {
     set({ settings });
@@ -517,11 +565,12 @@ export const useStore = create<AppState>((set, get) => ({
   // ---------- chats ----------
 
   newChat: () => {
-    const chat = newChatObj(get().settings);
+    const chat = newChatObj(get().settings, get().chats.find((c) => c.id === get().currentId));
     set({
       chats: [chat, ...get().chats],
       currentId: chat.id,
       view: "chat",
+      ...(isNarrowScreen() ? { sidebarOpen: false } : {}),
       hydratedIds: { ...get().hydratedIds, [chat.id]: true }, // created here, already complete
     });
   },
@@ -551,7 +600,7 @@ export const useStore = create<AppState>((set, get) => ({
       set({ currentId: id, view: "voice", pendingVoiceChat: id });
       return;
     }
-    set({ currentId: id, view: "chat" });
+    set({ currentId: id, view: "chat", ...(isNarrowScreen() ? { sidebarOpen: false } : {}) });
     void get().hydrateChat(id);
   },
 
@@ -1297,11 +1346,11 @@ async function runCompletion(set: Set, get: Get): Promise<void> {
     ? settings.providers.find((p) => p.id === combo.steps[0]?.providerId) ?? settings.providers[0]
     : settings.providers.find((p) => p.id === chat.providerId);
   if (!provider) {
-    set({ error: "No provider selected — pick one in the panel on the right." });
+    set({ error: "Choose an AI model first — use the model menu at the top of the chat." });
     return;
   }
   if (!chat.model) {
-    set({ error: "No model selected — pick or type one in the panel on the right." });
+    set({ error: "Choose an AI model first — use the model menu at the top of the chat." });
     return;
   }
   if (combo && combo.steps.length < 1) {
@@ -1313,9 +1362,13 @@ async function runCompletion(set: Set, get: Get): Promise<void> {
   // should be callable on the very next step rather than the next message.
   const resolveTools = () => {
     const cur = get().chats.find((c) => c.id === chat.id) ?? chat;
-    return provider.kind === "openai-compatible" && cur.enabledTools?.length
-      ? get().allTools().filter((t) => cur.enabledTools!.includes(t.id))
-      : [];
+    const tools =
+      provider.kind === "openai-compatible" && cur.enabledTools?.length
+        ? get().allTools().filter((t) => cur.enabledTools!.includes(t.id))
+        : [];
+    // Plan mode is a whitelist, not a suggestion: the model never sees a
+    // mutating tool in the request, so it cannot call one by accident.
+    return cur.planMode ? tools.filter((t) => PLAN_MODE_TOOL_IDS.has(t.id)) : tools;
   };
   let enabledTools = resolveTools();
 
@@ -1488,9 +1541,19 @@ async function runCompletion(set: Set, get: Get): Promise<void> {
               hasFiles: enabledTools.some((t) => t.id === "read_file" || t.id === "edit_file"),
             });
 
+      const planNote = base.planMode
+        ? [
+            "# Plan mode",
+            "Investigate with the read-only tools you have and produce a concrete plan for the user.",
+            "Do not modify files, run terminal commands, call mutating tools, or claim work is done.",
+            "End with the plan as a short ordered list, including what you would change and why.",
+          ].join("\n")
+        : "";
+
       // Compose once so the exact prompt the model receives can also be traced.
       const systemStr = [
         houseRules,
+        planNote,
         composeSystemPrompt(settings, base),
         envNote,
         projectNote,
@@ -1694,6 +1757,7 @@ async function runCompletion(set: Set, get: Get): Promise<void> {
               mediaConfigFromSettings(settings),
               { kind: "chat", id: chat.id },
               chatSession,
+              (todos) => get().updateChatById(chat.id, { todos }),
             );
           }
         } catch (e) {

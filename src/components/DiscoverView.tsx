@@ -14,7 +14,9 @@ import {
   type CloudProvider,
 } from "../lib/catalog";
 import { hfDownloadUrl, hfFiles, hfSearch, type HfFile, type HfRepo } from "../lib/gateway";
-import { downloadFile, hwInfo, onDownloadProgress, type HwInfo } from "../lib/local";
+import { isWeb } from "../lib/web";
+import { WebLlmCard } from "./WebLlmCard";
+import { AUTO_LOAD_MODEL_KEY, downloadFile, hwInfo, onDownloadProgress, type HwInfo } from "../lib/local";
 import { listModels } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { promptDialog } from "../lib/dialog";
@@ -206,16 +208,25 @@ export function DiscoverView() {
     };
   }, []);
 
-  const start = (m: CatalogModel) => {
+  const start = async (m: CatalogModel, autoRun = false) => {
     const id = `model-${m.file}`;
     setDownloads((d) => ({ ...d, [id]: { received: 0, total: null, done: false } }));
     const dest = `models/${m.publisher}/${m.model}/${m.file}`;
-    downloadFile(m.url, dest, id).catch((e) =>
+    try {
+      await downloadFile(m.url, dest, id);
+      // Download-to-run: hand the model to My Models, which starts it as soon as
+      // its scan sees the file. One decision instead of download → switch view →
+      // find it → press Load.
+      if (autoRun) {
+        sessionStorage.setItem(AUTO_LOAD_MODEL_KEY, dest);
+        setView("models");
+      }
+    } catch (e) {
       setDownloads((d) => ({
         ...d,
         [id]: { ...d[id], error: (e as Error).message || String(e) },
-      })),
-    );
+      }));
+    }
   };
 
   const search = async () => {
@@ -340,7 +351,7 @@ export function DiscoverView() {
     );
   };
 
-  const dlControl = (m: CatalogModel) => {
+  const dlControl = (m: CatalogModel, autoRun = false) => {
     const id = `model-${m.file}`;
     const dl = downloads[id];
     const pct = dl?.total ? Math.round((dl.received / dl.total) * 100) : null;
@@ -357,8 +368,8 @@ export function DiscoverView() {
         </span>
       );
     return (
-      <button className="btn primary small" onClick={() => start(m)}>
-        Download
+      <button className="btn primary small" onClick={() => void start(m, autoRun)}>
+        Download{autoRun ? " & run" : ""}
       </button>
     );
   };
@@ -471,6 +482,10 @@ export function DiscoverView() {
       )}
 
       {tab === "local" && (
+        <>
+      {isWeb() ? (
+        <WebLlmCard />
+      ) : (
         <>
       <section>
         <h2>Search Hugging Face</h2>
@@ -592,13 +607,15 @@ export function DiscoverView() {
                     </option>
                   ))}
                 </select>
-                {dlControl(m)}
+                {dlControl(m, true)}
               </div>
               {dlBar(m.file)}
             </div>
           );
         })}
       </section>
+        </>
+      )}
         </>
       )}
 

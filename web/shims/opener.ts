@@ -14,6 +14,3 @@ export async function openUrl(url: string): Promise<void> {
   }
 }
 
-export async function openPath(path: string): Promise<void> {
-  console.warn(`[web] cannot open a local path in the browser: ${path}`);
-}

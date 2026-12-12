@@ -28,12 +28,12 @@ A few things that might interest this crowd:
   through five `@tauri-apps/*` imports; the web build aliases each to a browser
   shim (`web/shims/*`). Same `src/` tree, no forked UI — a feature added once
   appears in both.
-- **A real Linux VM in a browser tab.** The web build boots a Buildroot/BusyBox
-  kernel client-side via v86 (x86→WASM), with a 9p bridge so files the model's
-  tools create and files a Linux command creates are literally the same files.
-- **Local models, tuned.** Download a GGUF and run it through a supervised
-  llama-server with the flags that matter (`--n-cpu-moe`, `--flash-attn`,
-  `--fit-target`…), or run a small model on WebGPU in the tab.
+- **A model on your GPU, in a tab.** The web build runs small quantised models
+  through WebLLM/WebGPU, cached after one download, sharing a filesystem with
+  the file tools and Python — no install, no key, no server.
+- **Native local models, tuned.** Download a GGUF and run it through a
+  supervised llama-server with the flags that matter (`--n-cpu-moe`,
+  `--flash-attn`, `--fit-target`…) on the desktop build.
 - **Agents, workflows, schedules, MCP, a device mesh, a community library**, and
   guardrails that can deny a tool call by matching its arguments (e.g. block
   `rm -rf`). You can even reach the agent from Telegram/Discord.
@@ -83,8 +83,8 @@ model UX.
 **First comment:** HarnessStation turns a model — local or your own cloud key —
 into an agent that can actually do things: read your files, run commands, browse
 the web, talk to you, remember, and run on a schedule. No account, no telemetry,
-private by default. It's the same app on the desktop and in a browser tab (which
-even boots a real Linux VM client-side). Open source, Apache-2.0. Try it: `WEBAPP`.
+private by default. It's the same app on the desktop and in a browser tab, where
+a small model runs on WebGPU with no install. Open source, Apache-2.0. Try it: `WEBAPP`.
 
 ---
 

@@ -450,6 +450,13 @@ export interface Project {
  */
 export const SERVER_DEFAULT_TEMPERATURE = -1;
 
+/** A task in the model's per-chat plan (opencode-style todowrite). */
+export interface TodoItem {
+  id: string;
+  text: string;
+  status: "pending" | "in_progress" | "done" | "cancelled";
+}
+
 export interface Chat {
   id: string;
   title: string;
@@ -496,6 +503,10 @@ export interface Chat {
   participants?: Participant[];
   summary?: string; // rolling summary of messages before summaryUpto
   summaryUpto?: number; // messages[0..summaryUpto) are covered by summary
+  /** Model-maintained task list, shown above the transcript. */
+  todos?: TodoItem[];
+  /** Read-only investigation mode: mutating tools are filtered out and the prompt says so. */
+  planMode?: boolean;
   messages: Message[];
 }
 

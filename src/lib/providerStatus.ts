@@ -63,8 +63,8 @@ export function authBadge({ localish, hasKey, auth }: ProviderFacts): Badge {
     };
   }
   if (localish) return { label: "Local", tone: "neutral", title: "A local server — no API key needed" };
-  if (hasKey) return { label: "Key set", tone: "ok", title: "An API key is stored in the OS keychain" };
-  return { label: "No key", tone: "warn", title: "Add an API key before this provider can be used" };
+  if (hasKey) return { label: "Key saved", tone: "ok", title: "An API key is stored in the OS keychain" };
+  return { label: "Not connected", tone: "warn", title: "Add an API key to use this service" };
 }
 
 /**

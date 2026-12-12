@@ -1,5 +1,9 @@
 # HarnessStation video course — production kit
 
+> **Retired lectures:** E58 and E69 describe the v86 in-browser Linux VM, which
+> has been removed from the web build. The web app now runs small models on
+> WebGPU instead. The rest of the course still applies.
+
 Record-ready assets for the opening lectures of the course in
 [`../docs/COURSE_CURRICULUM.md`](../docs/COURSE_CURRICULUM.md):
 
@@ -90,8 +94,8 @@ tool → mental model → a full codebase use case.
 
 - **Track A — Beginner** (E01–E14): install → first model → first tool → mental model → a real codebase.
 - **Track B — Intermediate** (E15–E47): voice, MCP, tools, projects, knowledge, agents/skills/workflows, schedules, browser, media, compare/benchmarks/evals, the settings deep-dive, memory, chats, and cost.
-- **Track C — Advanced** (E48–E64): local models + llama.cpp flag tuning, the device mesh, the web build (Pyodide, browser voice, the v86 Linux VM), rewind & per-item context deletion, deployment/backup/privacy.
-- **Track D — For developers** (E65–E74): architecture, store.ts, the Rust command surface, the Tauri↔web shim seam (with the v86 VM as a case study), contribution exercises, testing, and the release process.
+- **Track C — Advanced** (E48–E64): local models + llama.cpp flag tuning, the device mesh, the web build (Pyodide, browser voice, WebGPU models), rewind & per-item context deletion, deployment/backup/privacy.
+- **Track D — For developers** (E65–E74): architecture, store.ts, the Rust command surface, the Tauri↔web shim seam (with the retired VM episode kept as a historical case study), contribution exercises, testing, and the release process.
 
 Every deck carries per-slide narration, timing and director cues; the `subtitles/`, `scripts/` and `storyboards/` folders are generated for all 74 by `node course/assets/build-subtitles.mjs`.
 

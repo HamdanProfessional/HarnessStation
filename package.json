@@ -4,11 +4,14 @@
   "version": "0.3.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --config web/vite.config.ts",
+    "desktop:dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "check:bundle:web": "node scripts/check-bundle.mjs web/dist/assets",
     "tauri": "tauri",
     "docs:dev": "vite --config docs-site/vite.config.ts",
     "docs:build": "vite build --config docs-site/vite.config.ts",
@@ -20,6 +23,7 @@
   },
   "dependencies": {
     "@babel/standalone": "^7.29.8",
+    "@huggingface/transformers": "^3.8.1",
     "@mlc-ai/web-llm": "^0.2.84",
     "@pixiv/three-vrm": "^3.5.5",
     "@tauri-apps/api": "^2",
@@ -37,7 +41,6 @@
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "three": "^0.185.1",
-    "v86": "^0.5.424",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
@@ -46,6 +49,7 @@
     "@types/react-dom": "^19.1.6",
     "@types/three": "^0.185.2",
     "@vitejs/plugin-react": "^4.6.0",
+    "esbuild": "^0.27.7",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
     "vitest": "^3.2.7"
