@@ -81,6 +81,7 @@ class FakeModel implements LiveModel {
   readonly audioIn = true;
   readonly inputRate = 16000;
   readonly vision = false;
+  small = false;
   ev!: LiveModelEvents;
   cfg!: LiveModelConfig;
   sent: Array<{ type: string; [k: string]: unknown }> = [];
@@ -148,6 +149,15 @@ describe("LiveSession", () => {
     expect(model.cfg.instructions).toMatch(/built-in browser/);
     expect(model.sent).toEqual([{ type: "context", text: 'Screen: "Shop" https://shop.example/\n[e1] button "Go"' }]);
     expect(states()).toEqual(["connecting", "listening"]);
+  });
+
+  it("gives a small model the lean tools", async () => {
+    const { model, session } = setup([n("e1", "button", "Go")], { spoken: true });
+    model.small = true;
+    live = session;
+    await session.start();
+    const readText = model.cfg.tools.find((t) => t.name === "read_text")!;
+    expect(readText.parameters).toEqual({ type: "object", properties: {} });
   });
 
   it("keeps changes while idle and passes them on, as a diff, when the user speaks", async () => {

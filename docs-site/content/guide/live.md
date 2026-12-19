@@ -59,6 +59,14 @@ type. To stay in one window, pick it from the list.
 - **Talk to it (fastest):** OpenAI Realtime or Gemini Live. These appear when
   you have an OpenAI or Google key under [providers](../models/providers). They
   hear you, speak back, and keep one open connection for the whole session.
+- **Talk to it, on this computer:** a model that hears and speaks, such as
+  Liquid LFM3-Omni 2B, loaded in **My Models**
+  ([how](../models/local#models-that-see-hear-or-speak)). It appears at the top
+  of the list as **Voice · On this computer** while it's loaded. Nothing leaves
+  your machine and nothing is spent. It's a small model: it understands
+  speech well and answers in about a second, but it takes several seconds a
+  step and often picks the wrong thing on screen. Good for talking and simple
+  steps; use a cloud model for real tasks.
 - **Type to it (any chat model):** any chat model you've set up, including one
   [running on this computer](../models/local). Each step is a normal request,
   but it still gets the screen as text and only the changes, so it skips the
@@ -111,6 +119,11 @@ Live stops if a cap is reached mid-session.
   expose no accessibility information at all. Scrolling the mouse wheel counts
   as you taking over.
 - Desktop control is Windows only for now.
+- With a voice model on this computer, Live hears you only between pauses: it
+  takes what you said once you pause. The log shows its
+  replies but not your words, since the engine doesn't write them down. It
+  can't `look` at the screen. If you cut in, the whole reply is dropped from
+  its memory, not only the part you didn't hear.
 - Talking over a spoken reply can take a second or two to register. The
   browser's echo canceller keeps the model from hearing its own voice through
   your speakers. While a reply plays, it can also hold back the start of what
@@ -127,7 +140,9 @@ Code lives in `src/lib/live/`, and the page observer is
   cutting in.
 - `digest.ts`: the text format, full screen and diff.
 - `policy.ts`: what's allowed, what needs a yes, and what's blocked.
-- `models/`: OpenAI Realtime, Gemini Live, and any chat model.
+- `models/`: OpenAI Realtime, Gemini Live, and any chat model. The OpenAI
+  adapter also speaks to llama.cpp's `/v1/realtime`, where the local
+  differences are listed at the top of `openaiRealtime.ts`.
 - `targets/`: practice, built-in browser, extension and Windows (a PowerShell
   UI Automation helper).
 

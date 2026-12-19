@@ -182,6 +182,24 @@ describe("tools", () => {
     expect(names({ target: "desktop", canLook: true })).toEqual(expect.arrayContaining(["click", "look"]));
   });
 
+  it("gives a small model each tool without the settings that only fine-tune it", () => {
+    const o = { target: "practice" as const, canLook: false };
+    const tool = (lean: boolean, name: string) => liveTools({ ...o, lean }).find((t) => t.name === name)!;
+    const props = (lean: boolean, name: string) =>
+      Object.keys((tool(lean, name).parameters as { properties: Record<string, unknown> }).properties);
+    expect(props(false, "read_text")).toEqual(["max_chars"]);
+    // LFM3-Omni 2B repeated "max_chars":6000 until its reply was cut off.
+    expect(props(true, "read_text")).toEqual([]);
+    expect(props(true, "wait")).toEqual([]);
+    expect(props(true, "type")).toEqual(["ref", "text", "submit"]);
+    expect(tool(true, "type").description).not.toMatch(/replace is false/);
+    expect(tool(true, "type").parameters.required).toEqual(["ref", "text"]);
+    // The same tools otherwise, and the bigger models' are untouched.
+    expect(liveTools({ ...o, lean: true }).map((t) => t.name)).toEqual(liveTools(o).map((t) => t.name));
+    expect(tool(true, "click")).toEqual(tool(false, "click"));
+    expect(liveTools(o)).toEqual(liveTools({ ...o, lean: false }));
+  });
+
   it("turns calls into actions, with defaults and fixes", () => {
     expect(toAction("click", { ref: "e1" })).toEqual({ kind: "click", ref: "e1" });
     expect(toAction("type", { ref: "e2", text: "hi", submit: "true" })).toEqual({

@@ -4,8 +4,14 @@ import {
   ENGINE_LABEL,
   IK_BUILD_OUTPUT,
   IK_BUILD_STEPS,
+  engineBuild,
+  engineLabel,
   ikDir,
   isIk,
+  minContextFor,
+  minEngineBuildFor,
+  modelLaunchHints,
+  newestEngineFirst,
   normalizeEngineDir,
   setIkDir,
   supportsMtpTuning,
@@ -19,9 +25,11 @@ import { rateLimitBadge } from "../lib/quota";
 import { keyCount } from "../lib/rotation";
 import {
   AUTO_LOAD_MODEL_KEY,
+  explainLoadFailure,
   hwInfo,
   installEngine,
   LOCAL_PORT,
+  serverLogTail,
   serverStatus,
   startServer,
   probeEngine,
@@ -283,7 +291,7 @@ export function ModelsView() {
     return () => clearInterval(t);
   }, [refresh]);
 
-  const ensureEngine = async (): Promise<string> => {
+  const ensureEngine = async (forFile?: string): Promise<string> => {
     if (isIk(engineKind)) {
       // Nothing to install: ik_llama.cpp ships no binaries. Verify the folder
       // instead, so a wrong path fails here with a clear message rather than as
@@ -295,11 +303,33 @@ export function ModelsView() {
       if (!exe) throw new Error(`No llama-server found under ${dir} — check the path, or build it first.`);
       return dir;
     }
-    if (engines.length) return engines[0];
+    const newest = engines[0];
+    const need = forFile ? minEngineBuildFor(forFile) : null;
+    if (newest && (need == null || (engineBuild(newest) ?? 0) >= need)) return newest;
+    if (newest) setBusy(`${forFile} needs a newer llama.cpp. Updating the engine…`);
+    return updateEngine();
+  };
+
+  /** Install the newest llama.cpp, unless it's already here. Returns its folder. */
+  const updateEngine = async (): Promise<string> => {
     if (!hw) throw new Error("hardware info not ready yet");
-    const dir = await installEngine(hw, (s) => setBusy(s));
-    setEngines([dir]);
+    const dir = await installEngine(hw, (s) => setBusy(s), engines);
+    setEngines((e) => newestEngineFirst([dir, ...e.filter((x) => x !== dir)]));
     return dir;
+  };
+
+  const runUpdateEngine = async () => {
+    setError(null);
+    setNotice(null);
+    const before = engines[0];
+    try {
+      const dir = await updateEngine();
+      setNotice(dir === before ? "The engine is already the newest llama.cpp." : `Installed ${engineLabel(dir)}. Models load with it from now on.`);
+    } catch (e) {
+      setError((e as Error).message || String(e));
+    } finally {
+      setBusy(null);
+    }
   };
 
   /** Check a pasted ik_llama path without launching anything. */
@@ -318,9 +348,13 @@ export function ModelsView() {
     setError(null);
     try {
       setBusy("Preparing engine…");
-      const engine = await ensureEngine();
+      const engine = await ensureEngine(m.file);
       setBusy(`Loading ${m.file}…`);
-      await startServer(engine, m.relPath, ctx, gpuLayers, {
+      // A voice model needs room for the conversation's audio; a larger
+      // setting is the user's and stays.
+      const useCtx = Math.max(ctx, minContextFor(m.file) ?? 0);
+      await startServer(engine, m.relPath, useCtx, gpuLayers, {
+        ...(isIk(engineKind) ? {} : modelLaunchHints(m.file)),
         flashAttn,
         mlock,
         cpuMoe: cpuMoe.trim() === "" ? undefined : Number(cpuMoe),
@@ -343,13 +377,16 @@ export function ModelsView() {
               amb: amb.trim() === "" ? undefined : Number(amb),
             }
           : {}),
-      }, engineKind);
+      }, engineKind, m.mmproj);
       // wait for the server to answer, then register the Local provider
       let modelIds: string[] = [];
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 1000));
         const st = await serverStatus();
-        if (!st.running) throw new Error("llama-server exited while loading — model may not fit in memory.");
+        if (!st.running) {
+          const why = explainLoadFailure(await serverLogTail());
+          throw new Error(why ?? "llama-server exited while loading — model may not fit in memory.");
+        }
         try {
           modelIds = await listModels({
             id: "local",
@@ -1027,6 +1064,23 @@ export function ModelsView() {
           </label>
           <span className="hint">{ENGINE_BLURB[engineKind]}</span>
         </div>
+        {!isIk(engineKind) && (
+          <div className="load-opts">
+            <span className="hint grow">
+              {engines[0]
+                ? `Installed: ${engineLabel(engines[0])}`
+                : "Not installed yet. It downloads the first time you load a model."}
+            </span>
+            <button
+              className="btn small"
+              disabled={!!busy || !hw}
+              onClick={() => void runUpdateEngine()}
+              title="Download the newest llama.cpp build for this computer, if there's a newer one. New model families need it."
+            >
+              {engines[0] ? "Update engine" : "Install engine"}
+            </button>
+          </div>
+        )}
 
         {isIk(engineKind) && (
           <div className="load-opts-advanced">
@@ -1205,6 +1259,7 @@ export function ModelsView() {
                     {m.publisher}/{m.model} · {(m.sizeMB / 1024).toFixed(1)} GB
                     {fit && <span className={`fit fit-${fit}`}> · {FIT_LABEL[fit]}</span>}
                     {caveat && <span className={`fit fit-tight`}> · {caveat}</span>}
+                    {m.mmproj && <span title={m.mmproj.split("/").pop()}> · with its projector (sees and hears)</span>}
                   </div>
                 </div>
                 {loaded ? (
@@ -1221,7 +1276,12 @@ export function ModelsView() {
                   title="Delete model file"
                   onClick={async () => {
                     if (await confirmDialog(`Delete ${m.file} from disk?`, { danger: true })) {
-                      void storage.deleteLocalModel(m.relPath).then(refresh);
+                      // Its projector goes too, unless another model in the folder still uses it.
+                      const orphan = m.mmproj && !models.some((o) => o !== m && o.mmproj === m.mmproj) ? m.mmproj : null;
+                      void storage
+                        .deleteLocalModel(m.relPath)
+                        .then(() => (orphan ? storage.deleteLocalModel(orphan) : undefined))
+                        .then(refresh);
                     }
                   }}
                 >

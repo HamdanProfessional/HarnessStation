@@ -14,6 +14,8 @@ import type { LiveModel, LiveSpeed, LiveTarget, LiveTargetKind } from "../lib/li
 import { PRACTICE_SRCDOC, PRACTICE_TASKS, startPracticeShop } from "../lib/live/practice";
 import type { Provider, Settings } from "../lib/types";
 import type { MicHandle, PcmPlayer } from "../lib/live/audio";
+import type { LocalRealtime } from "../lib/live/models/discover";
+import { LOCAL_PORT } from "../lib/local";
 import { Spinner } from "./Loading";
 import { IconMic, IconStop, IconX } from "./icons";
 
@@ -35,7 +37,12 @@ import { IconMic, IconStop, IconX } from "./icons";
 type ModelPick =
   | { kind: "openai"; provider: Provider; model: string; label: string }
   | { kind: "gemini"; provider: Provider; model: string; label: string }
+  /** A model on this computer that hears and speaks, served by llama.cpp. */
+  | { kind: "local"; baseUrl: string; model: string; name: string; label: string }
   | { kind: "chat"; provider: Provider; model: string; label: string; onDevice: boolean };
+
+/** Nothing leaves the machine: no privacy prompt, no spending cap, no cost. */
+const onThisComputer = (m: ModelPick) => m.kind === "local" || (m.kind === "chat" && m.onDevice);
 
 const isOpenAI = (p: Provider) => /(^|\.)api\.openai\.com/i.test(safeHost(p.baseUrl));
 const isGemini = (p: Provider) => /generativelanguage\.googleapis\.com/i.test(safeHost(p.baseUrl));
@@ -56,13 +63,25 @@ function keyOf(p: Provider): string {
   return p.apiKey?.trim() || (p.apiKeys ?? []).find((k) => k.trim())?.trim() || "";
 }
 
-const pickId = (m: ModelPick) => `${m.kind}:${m.provider.id}:${m.model}`;
+const pickId = (m: ModelPick) => `${m.kind}:${m.kind === "local" ? m.baseUrl : m.provider.id}:${m.model}`;
 
 /** Rough guess at which chat models take images, for the optional `look` tool. */
 const VISION_RE = /gpt-4o|gpt-4\.1|gpt-5|o3|o4|claude|gemini|vision|[-_.]vl\b|vl[-_]|llava|pixtral|qwen.*vl|gemma-3|llama-4|mistral-(small|medium)/i;
 
-function availableModels(settings: Settings, rtModels: { openai: string; gemini: string }): ModelPick[] {
-  const out: ModelPick[] = [];
+function availableModels(
+  settings: Settings,
+  rtModels: { openai: string; gemini: string },
+  localVoice: LocalRealtime[],
+): ModelPick[] {
+  // A voice model loaded on this computer goes first: loading one is a clear
+  // signal, and it's free and private.
+  const out: ModelPick[] = localVoice.map((l) => ({
+    kind: "local",
+    baseUrl: l.baseUrl,
+    model: l.model,
+    name: l.label,
+    label: `Voice · On this computer (${l.label})`,
+  }));
   for (const p of settings.providers) {
     if (!hasKey(p)) continue;
     if (isOpenAI(p)) out.push({ kind: "openai", provider: p, model: rtModels.openai, label: `Voice · OpenAI Realtime (${rtModels.openai})` });
@@ -84,6 +103,10 @@ function availableModels(settings: Settings, rtModels: { openai: string; gemini:
 }
 
 async function buildModel(m: ModelPick): Promise<LiveModel> {
+  if (m.kind === "local") {
+    const { createLocalRealtime } = await import("../lib/live/models/openaiRealtime");
+    return createLocalRealtime({ baseUrl: m.baseUrl, model: m.model, label: m.name });
+  }
   if (m.kind === "openai") {
     const { createOpenAIRealtime } = await import("../lib/live/models/openaiRealtime");
     return createOpenAIRealtime({ apiKey: keyOf(m.provider), model: m.model, baseUrl: m.provider.baseUrl });
@@ -184,7 +207,30 @@ export function LiveView() {
   useEffect(() => {
     void import("../lib/live/models/discover").then((m) => setRtModels({ ...m.DEFAULT_REALTIME_MODEL }));
   }, []);
-  const models = useMemo(() => (rtModels.openai ? availableModels(settings, rtModels) : []), [settings, rtModels]);
+  // Voice models running on this computer: the app's own llama-server, plus any
+  // local server set up as a provider. Asked again whenever the providers
+  // change (loading a model in My Models registers it).
+  const [localVoice, setLocalVoice] = useState<LocalRealtime[]>([]);
+  useEffect(() => {
+    if (isWeb()) return;
+    let alive = true;
+    const bases = [
+      `http://127.0.0.1:${LOCAL_PORT}/v1`,
+      ...settings.providers.filter((p) => p.kind === "openai-compatible" && isSelfHosted(p.baseUrl)).map((p) => p.baseUrl),
+    ];
+    void import("../lib/live/models/discover")
+      .then((m) => m.findLocalRealtime(bases))
+      .then((found) => {
+        if (alive) setLocalVoice(found);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [settings.providers]);
+  const models = useMemo(
+    () => (rtModels.openai ? availableModels(settings, rtModels, localVoice) : []),
+    [settings, rtModels, localVoice],
+  );
   const [modelId, setModelId] = useState("");
   const model = models.find((m) => pickId(m) === modelId) ?? models[0];
 
@@ -227,11 +273,12 @@ export function LiveView() {
   settingsRef.current = settings;
 
   const running = state !== "idle" && state !== "stopped";
-  const realtime = model?.kind === "openai" || model?.kind === "gemini";
+  const realtime = model?.kind === "openai" || model?.kind === "gemini" || model?.kind === "local";
 
   // Voices for the realtime models.
   useEffect(() => {
-    if (!model || model.kind === "chat") {
+    // A local model speaks in the one voice it was trained with.
+    if (!model || model.kind === "chat" || model.kind === "local") {
       setVoices([]);
       return;
     }
@@ -393,7 +440,9 @@ export function LiveView() {
         case "usage": {
           setTokens(e.total);
           const p = pickRef.current;
-          if (p) recordUsage(p.provider.id, p.model, e.usage.input, e.usage.output);
+          if (p && p.kind !== "local") recordUsage(p.provider.id, p.model, e.usage.input, e.usage.output);
+          // Nothing is spent on this computer, so a cap reached elsewhere doesn't stop it.
+          if (p && onThisComputer(p)) break;
           const s = settingsRef.current;
           const capped = capExceeded(s.dailyCapUsd, s.monthlyCapUsd);
           if (capped) void sessionRef.current?.stop(capped);
@@ -479,12 +528,12 @@ export function LiveView() {
     async (skipPrivacy = false) => {
       const pick = model;
       if (!pick || starting || running) return;
-      if (!skipPrivacy && !(pick.kind === "chat" && pick.onDevice) && !privacyAccepted()) {
+      if (!skipPrivacy && !onThisComputer(pick) && !privacyAccepted()) {
         setAskPrivacy(true);
         return;
       }
       const capped = capExceeded(settings.dailyCapUsd, settings.monthlyCapUsd);
-      if (capped && !(pick.kind === "chat" && pick.onDevice)) {
+      if (capped && !onThisComputer(pick)) {
         push({ id: fid(), kind: "error", text: capped });
         return;
       }
@@ -771,7 +820,7 @@ export function LiveView() {
           <b>Before you start</b>
           <p>
             While Live is on, the names and contents of the buttons, links and fields on the screen are sent to{" "}
-            {model?.provider.name ?? "the model's service"} as text, along with what you say. Password fields are
+            {(model && model.kind !== "local" && model.provider.name) || "the model's service"} as text, along with what you say. Password fields are
             never read. Pictures are sent only if the model asks to look, and you'll see it in the log.
           </p>
           <div className="live-card-actions">

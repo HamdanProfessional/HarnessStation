@@ -23,6 +23,24 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
       can talk over them.
     - Any chat model, local ones included, works typed. It still sends the
       screen as text and only the changes.
+    - A voice model on this computer: Liquid LFM3-Omni 2B (in Discover), or
+      any model llama.cpp says hears and speaks, through its `/v1/realtime`.
+      It's found while loaded and listed first. Nothing leaves the machine.
+      The OpenAI adapter covers it, adjusted for what llama.cpp does
+      differently: it has no server-side turn detection, takes only user
+      messages, rejects truncation, and sets its own output rate.
+      - Small models get each tool without the optional settings that only
+        fine-tune it (`read_text`'s length, `wait`'s seconds, `type`'s
+        `replace`). LFM3-Omni 2B filled in `"max_chars":6000` and repeated it
+        until cut off, about 30 seconds a step. Without it, a step takes 6–7
+        seconds on a Quadro P1000.
+      - Local replies stop at 1,024 tokens, over a minute of speech.
+        llama.cpp has no limit by default and notices a hang-up only between
+        replies, so a model stuck in a loop kept the GPU busy for minutes
+        after Live stopped.
+      - `tests/live.local.net.test.ts` (`LIVE_LOCAL_URL=…`) runs the adapter
+        against a real llama-server and prints latency, real-time factor and
+        what the model did on the practice shop.
   - **You stay in charge:**
     - Touching the mouse or keyboard pauses it.
     - New words cut in mid-task.
@@ -205,6 +223,30 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   the device mesh.
 
 ### Fixed
+- **Installing the llama.cpp engine works again.** llama.cpp's "latest"
+  release now carries only a pointer (`nightly-tag.txt`) to the nightly
+  build that has the binaries, so the installer found nothing to download.
+  It now follows the pointer, falling back to the newest recent release with
+  Windows builds. It also picks the right CUDA build: CUDA 13 doesn't run on
+  cards older than the GTX 16 series or on drivers before 580, so those get
+  CUDA 12, and the CUDA runtime that's downloaded matches the version chosen.
+  `detect_hw` now reports the GPU's compute capability and driver for this.
+- **The newest installed engine is the one used.** Engines were sorted as
+  strings, which put b9800 ahead of b13368. They're now sorted by build
+  number. My Models shows the installed engine, with an **Update engine**
+  button, and a model known to need a newer build (LFM3) updates the engine
+  before it loads.
+- **Projector files work.** An `mmproj-*.gguf` beside a model was listed as a
+  model of its own and never passed to llama-server, so vision and audio
+  models loaded text-only. It's now paired with its model (same quant
+  preferred) and loaded with `--mmproj`. Deleting the model removes a
+  projector nothing else uses. Discover downloads the projector with models
+  that need one.
+- **A model that won't load says why.** llama-server's output goes to
+  `~/.harnessx/logs/llama-server.log`, and My Models reads it to say, in a
+  sentence, that the engine is too old for the model, that it ran out of
+  memory, or that the projector failed. Before, it said only that the server
+  stopped.
 - **The hang watchdog no longer reports a hang one minute after every launch.**
   It skipped its pings during the first minute's grace period, so nothing could
   answer them. The first check after that read the whole minute as silence. A

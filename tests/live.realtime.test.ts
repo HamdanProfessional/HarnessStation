@@ -15,9 +15,16 @@ import {
   parseDataUrl,
   pcm16ToBase64,
 } from "../src/lib/live/models/realtimeCommon";
-import { createOpenAIRealtime, explainRealtimeError, realtimeSocketUrl } from "../src/lib/live/models/openaiRealtime";
+import {
+  createLocalRealtime,
+  createOpenAIRealtime,
+  explainLocalRealtimeError,
+  explainRealtimeError,
+  LOCAL_SCREEN_NOTE,
+  realtimeSocketUrl,
+} from "../src/lib/live/models/openaiRealtime";
 import { createGeminiLive, explainGeminiClose, GEMINI_LIVE_URL } from "../src/lib/live/models/geminiLive";
-import { DEFAULT_REALTIME_MODEL, listRealtimeModels } from "../src/lib/live/models/discover";
+import { DEFAULT_REALTIME_MODEL, findLocalRealtime, listRealtimeModels, localModelLabel } from "../src/lib/live/models/discover";
 import {
   Chunker,
   createPlayer,
@@ -519,6 +526,248 @@ describe("OpenAI Realtime", () => {
     two.model.close();
     expect(two.log.closed).toEqual([]);
     expect(two.ws.readyState).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------- llama.cpp (local)
+
+const LOCAL_BASE = "http://127.0.0.1:1244/v1";
+const LFM = "C:/Users/me/.harnessx/models/LiquidAI/LFM3-Omni-2B-GGUF/LFM3-Omni-2B-Q4_K_M.gguf";
+
+async function local(cfg: LiveModelConfig = CFG) {
+  const { list, factory } = sockets();
+  const model = createLocalRealtime({ baseUrl: LOCAL_BASE, model: LFM, label: "LFM3-Omni-2B", socketFactory: factory });
+  open.push(model);
+  const { log, ev } = recorder();
+  const connecting = model.connect(cfg, ev);
+  await vi.waitFor(() => expect(list.length).toBe(1));
+  const ws = list[0];
+  ws.open();
+  const setup = ws.sent[0];
+  // What llama-server sends first (server-realtime.cpp, session_json()).
+  ws.recv({
+    type: "session.created",
+    session: { type: "realtime", audio: { input: { format: { rate: 16000 } }, output: { format: { rate: 24000 } } } },
+  });
+  ws.recv({ type: "session.updated", session: {} });
+  await connecting;
+  ws.sent.length = 0;
+  return { model, ws, log, setup };
+}
+
+describe("On this computer (llama.cpp /v1/realtime)", () => {
+  it("connects without a key or subprotocol: a browser fails a handshake the server doesn't answer", async () => {
+    const { ws, model } = await local();
+    expect((ws as FakeSocket).url).toBe(`ws://127.0.0.1:1244/v1/realtime?model=${encodeURIComponent(LFM)}`);
+    expect((ws as FakeSocket).protocols).toBeUndefined();
+    expect(model.label).toBe("On this computer · LFM3-Omni-2B");
+    expect(model.audioIn).toBe(true);
+    expect(model.inputRate).toBe(16000);
+    expect(model.vision).toBe(false);
+    expect(model.small).toBe(true); // so the session gives it the lean tools
+  });
+
+  it("configures only what llama.cpp reads: no server VAD, no transcription, no voice", async () => {
+    const { setup } = await local();
+    expect(setup).toEqual({
+      type: "session.update",
+      session: {
+        type: "realtime",
+        instructions: "You drive the screen.",
+        output_modalities: ["text", "audio"],
+        audio: { input: { format: { type: "audio/pcm", rate: 16000 } } },
+        // A reply that never ends would hold the GPU after Live stops.
+        max_output_tokens: 1024,
+        tools: [{ type: "function", ...TOOLS[0] }],
+        tool_choice: "auto",
+      },
+    });
+    const quiet = await local({ ...CFG, audioOut: false });
+    expect(quiet.setup.session.output_modalities).toEqual(["text"]);
+  });
+
+  it("screen updates go in as a user note, since llama.cpp takes only user messages", async () => {
+    const { model, ws } = await local();
+    model.addContext('+ [e4] dialog "Saved"');
+    expect(ws.sent).toEqual([
+      {
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: `${LOCAL_SCREEN_NOTE}\n+ [e4] dialog "Saved"` }],
+        },
+      },
+    ]);
+  });
+
+  it("the mic gate ends the turn: commit, then ask for the reply, once", async () => {
+    const { model, ws } = await local();
+    model.sendAudio(new Int16Array([1, 2]));
+    model.sendAudio(new Int16Array([3]));
+    model.endAudio();
+    model.endAudio(); // a second close of the gate is nothing
+    expect(ws.types()).toEqual([
+      "input_audio_buffer.append",
+      "input_audio_buffer.append",
+      "input_audio_buffer.commit",
+      "response.create",
+    ]);
+    // No audio, no commit: llama.cpp rejects an empty buffer.
+    ws.sent.length = 0;
+    model.endAudio();
+    expect(ws.sent).toEqual([]);
+  });
+
+  it("talking over a reply cancels it; the next reply waits for that one to end", async () => {
+    const { model, ws } = await local();
+    model.sendText("find shoes");
+    ws.recv({ type: "response.created", response: { id: "r1" } });
+    ws.sent.length = 0;
+
+    model.sendAudio(new Int16Array([5]));
+    expect(ws.types()).toEqual(["response.cancel", "input_audio_buffer.append"]);
+    model.sendAudio(new Int16Array([6])); // only the first audio of a turn cancels
+    model.endAudio();
+    expect(ws.types()).toEqual([
+      "response.cancel",
+      "input_audio_buffer.append",
+      "input_audio_buffer.append",
+      "input_audio_buffer.commit",
+    ]);
+    ws.recv({ type: "response.done", response: { id: "r1", status: "cancelled", output: [] } });
+    expect(ws.types().at(-1)).toBe("response.create");
+  });
+
+  it("a tool round finishing while the user talks waits for them, then one reply covers both", async () => {
+    const { model, ws, log } = await local();
+    model.sendText("add the cheapest shoes");
+    ws.recv({ type: "response.created", response: { id: "r1" } });
+    ws.recv({
+      type: "response.output_item.done",
+      response_id: "r1",
+      item: { type: "function_call", status: "completed", call_id: "c1", name: "click", arguments: '{"ref":"e13"}' },
+    });
+    ws.recv({ type: "response.done", response: { id: "r1", status: "completed", output: [] } });
+    expect(log.calls.map((c) => c.args)).toEqual([{ ref: "e13" }]);
+    ws.sent.length = 0;
+
+    model.sendAudio(new Int16Array([7])); // the user starts talking
+    model.sendToolResult("c1", "click", "Clicked. Basket: 1 item");
+    // response.create would end the user's turn mid-sentence on llama.cpp.
+    expect(ws.types()).toEqual(["input_audio_buffer.append", "conversation.item.create"]);
+    model.endAudio();
+    expect(ws.types()).toEqual([
+      "input_audio_buffer.append",
+      "conversation.item.create",
+      "input_audio_buffer.commit",
+      "response.create",
+    ]);
+  });
+
+  it("plays the reply at the rate the server announced, and shows its interleaved text", async () => {
+    const { ws, log } = await local();
+    ws.recv({ type: "response.created", response: { id: "r1" } });
+    ws.recv({ type: "response.output_text.delta", response_id: "r1", delta: "Added " });
+    ws.recv({ type: "response.output_audio.delta", response_id: "r1", item_id: "i1", delta: Buffer.from(new Int16Array([1, -1]).buffer).toString("base64") });
+    ws.recv({ type: "response.output_text.delta", response_id: "r1", delta: "them." });
+    ws.recv({ type: "response.done", response: { id: "r1", status: "completed", output: [] } });
+    expect(log.audio.map(([pcm, rate]) => [[...pcm], rate])).toEqual([[[1, -1], 24000]]);
+    expect(log.done).toEqual(["Added them."]);
+  });
+
+  it("never sends what llama.cpp would reject: truncate, images", async () => {
+    const { model, ws } = await local();
+    ws.recv({ type: "response.created", response: { id: "r1" } });
+    ws.recv({ type: "response.output_audio.delta", response_id: "r1", item_id: "i1", delta: Buffer.from(new Int16Array(4800).buffer).toString("base64") });
+    model.cancel();
+    model.sendImage("data:image/png;base64,iVBORw0KGgo=");
+    expect(ws.types()).toEqual(["response.cancel"]);
+  });
+
+  it("errors read as this computer's, harmless ones are dropped", async () => {
+    expect(explainLocalRealtimeError({ message: "input_audio_buffer.commit: the buffer is empty" })).toBeNull();
+    expect(explainLocalRealtimeError({ message: "response.create: the model cannot generate audio" })).toMatch(/can't speak/);
+    expect(explainLocalRealtimeError({ message: "the request exceeds the available context size" })).toMatch(/ran out of context/);
+    expect(explainLocalRealtimeError({})).toBe("The model on this computer reported an error.");
+    const { ws, log } = await local();
+    ws.recv({ type: "error", error: { message: "response.create: the model cannot generate audio" } });
+    expect(log.errors).toHaveLength(1);
+    ws.drop(1006);
+    expect(log.closed).toEqual(["Lost the connection to the model on this computer. Was it ejected?"]);
+  });
+
+  it("a reply cut off at the output cap says so, and calls in it aren't run", async () => {
+    const { model, ws, log } = await local();
+    model.sendText("find shoes");
+    ws.recv({ type: "response.created", response: { id: "r1" } });
+    ws.sent.length = 0;
+    ws.recv({
+      type: "response.done",
+      response: {
+        id: "r1",
+        status: "incomplete",
+        status_details: { type: "incomplete", reason: "max_output_tokens" },
+        output: [{ type: "function_call", status: "incomplete", call_id: "c1", name: "click", arguments: '{"ref":"e1' }],
+      },
+    });
+    expect(log.calls).toEqual([]);
+    expect(log.errors).toEqual(["The model on this computer kept going without finishing, so its reply was cut off."]);
+    expect(log.done).toHaveLength(1);
+    expect(ws.types()).not.toContain("response.create"); // it doesn't carry on by itself
+  });
+
+  it("connect fails with a sentence when nothing is listening or the model can't hold a conversation", async () => {
+    const a = sockets();
+    const m1 = createLocalRealtime({ baseUrl: LOCAL_BASE, model: "x", label: "x", socketFactory: a.factory });
+    const p1 = m1.connect(CFG, recorder().ev);
+    a.list[0].drop(1006);
+    await expect(p1).rejects.toThrow("Couldn't reach the model on this computer. Load it in My Models, then start again.");
+
+    const b = sockets();
+    const m2 = createLocalRealtime({ baseUrl: LOCAL_BASE, model: "x", label: "x", socketFactory: b.factory });
+    const p2 = m2.connect(CFG, recorder().ev);
+    b.list[0].open();
+    b.list[0].recv({ type: "error", error: { message: "the chat template does not fit the realtime turn format" } });
+    await expect(p2).rejects.toThrow(/may not be a model that holds voice conversations/);
+  });
+});
+
+describe("findLocalRealtime", () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  it("lists models whose server says they hear and speak, and skips the rest", async () => {
+    const fetcher = vi.fn(async (url: string, _init: RequestInit) => {
+      if (url.startsWith("http://127.0.0.1:1244")) {
+        return json({
+          data: [{ id: LFM, architecture: { input_modalities: ["text", "image", "audio"], output_modalities: ["text", "audio"] } }],
+        });
+      }
+      if (url.startsWith("http://127.0.0.1:8080")) {
+        return json({ data: [{ id: "qwen3-8b", architecture: { input_modalities: ["text"], output_modalities: ["text"] } }] });
+      }
+      if (url.startsWith("http://localhost:11434")) return json({ data: [{ id: "llama3.2" }] }); // Ollama: no architecture
+      throw new Error("connection refused");
+    });
+    const found = await findLocalRealtime(
+      ["http://127.0.0.1:1244/v1/", "http://127.0.0.1:1244/v1", "http://127.0.0.1:8080/v1", "http://localhost:11434/v1", "http://127.0.0.1:9/v1"],
+      { fetcher },
+    );
+    expect(found).toEqual([{ baseUrl: "http://127.0.0.1:1244/v1", model: LFM, label: "LFM3-Omni-2B" }]);
+    expect(fetcher).toHaveBeenCalledTimes(4); // the duplicate base is asked once
+  });
+
+  it("a model that hears but can't speak isn't a voice model", async () => {
+    const fetcher = vi.fn(async () =>
+      json({ data: [{ id: "voxtral", architecture: { input_modalities: ["text", "audio"], output_modalities: ["text"] } }] }),
+    );
+    expect(await findLocalRealtime(["http://127.0.0.1:1244/v1"], { fetcher })).toEqual([]);
+  });
+
+  it("names a model by its file", () => {
+    expect(localModelLabel(LFM)).toBe("LFM3-Omni-2B");
+    expect(localModelLabel("C:\\models\\LFM3-Audio-1.5B-Q8_0.gguf")).toBe("LFM3-Audio-1.5B");
+    expect(localModelLabel("lfm3-omni")).toBe("lfm3-omni");
   });
 });
 

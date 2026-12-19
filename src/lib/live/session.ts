@@ -239,7 +239,7 @@ export class LiveSession {
             spoken: this.o.spoken,
             extra: this.o.extraInstructions,
           }),
-          tools: liveTools({ target: target.kind, canLook }),
+          tools: liveTools({ target: target.kind, canLook, lean: !!model.small }),
           audioOut: this.o.spoken,
           voice: this.o.voice,
         },

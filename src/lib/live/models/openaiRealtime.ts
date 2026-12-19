@@ -19,6 +19,19 @@
  * response.output_audio.delta, response.text.delta → response.output_text.delta,
  * response.audio_transcript.delta → response.output_audio_transcript.delta).
  * Both spellings are accepted on the way in; only the GA shape is sent.
+ *
+ * Local flavour (createLocalRealtime): llama.cpp's server speaks the same
+ * events on /v1/realtime for models that hear and speak, such as LFM3-Omni.
+ * Checked against tools/server/README.md and server-realtime.cpp (b13521).
+ * What it doesn't do, and what we do instead:
+ *   - no key, no subprotocol (a browser fails the handshake if it offers one
+ *     the server doesn't pick);
+ *   - no server VAD: the mic gate ends the turn (commit + response.create),
+ *     and the first audio of a new turn cancels a reply still running;
+ *   - no transcript of what the user said in a conversation session;
+ *   - only user messages: screen updates go in as a user note marked as such;
+ *   - no conversation.item.truncate, no images;
+ *   - the output rate comes from session.created (24 kHz for LFM3).
  */
 import { fetch as httpFetch } from "@tauri-apps/plugin-http";
 import type { LiveModel, LiveModelConfig, LiveModelEvents, LiveToolCall } from "../types";
@@ -58,6 +71,59 @@ export interface OpenAIRealtimeOptions {
   fetcher?: Fetcher;
   /** Mint a short-lived client secret before connecting (default true). */
   mintSecret?: boolean;
+  /** A llama.cpp server's /v1/realtime instead of OpenAI; see the file header. */
+  local?: { label: string };
+}
+
+/** What a llama.cpp audio model takes natively (LFM3's encoder is 16 kHz), so the server needn't resample. */
+export const LOCAL_REALTIME_INPUT_RATE = 16_000;
+
+/** How a screen update is marked when it has to travel as a user message. */
+export const LOCAL_SCREEN_NOTE = "[Screen update, not from the user]";
+
+/**
+ * The most a local reply may run to. llama.cpp's default is no limit, and it
+ * only notices the app hanging up between replies, so a small model that
+ * never stops (it happens under the tool-call grammar) would hold the GPU
+ * until its context is full. Speech is about 12.5 tokens a second, so this is
+ * over a minute of talking.
+ */
+export const LOCAL_MAX_OUTPUT_TOKENS = 1024;
+
+export interface LocalRealtimeOptions {
+  /** The server's REST base, e.g. http://127.0.0.1:1244/v1. */
+  baseUrl: string;
+  /** The model id from its /v1/models. */
+  model: string;
+  /** Shown in the UI, e.g. "LFM3-Omni-2B". */
+  label: string;
+  socketFactory?: SocketFactory;
+}
+
+/** A model running on this computer under llama.cpp, that hears and speaks. */
+export function createLocalRealtime(o: LocalRealtimeOptions): LiveModel {
+  return new OpenAIRealtime({
+    apiKey: "",
+    model: o.model,
+    baseUrl: o.baseUrl,
+    mintSecret: false,
+    socketFactory: o.socketFactory,
+    local: { label: o.label },
+  });
+}
+
+/** A plain sentence for a llama.cpp realtime `error` event. Null for ones that aren't worth showing. */
+export function explainLocalRealtimeError(err: Json): string | null {
+  const message = str(err.message);
+  // A cancel or commit that raced the end of a turn: nothing went wrong.
+  if (/buffer is empty|no active response|nothing to cancel/i.test(message)) return null;
+  if (/cannot generate audio/i.test(message)) {
+    return "This model can't speak. Turn off Speak replies, or load a model that talks (LFM3-Omni, say).";
+  }
+  if (/context|n_ctx|too long|exceed/i.test(message)) {
+    return "The model on this computer ran out of context. Stop and start again, or load it with a longer context in My Models.";
+  }
+  return plain(message, "The model on this computer reported an error.");
 }
 
 interface ResponseRecord {
@@ -106,8 +172,14 @@ export function createOpenAIRealtime(opts: OpenAIRealtimeOptions): LiveModel {
 class OpenAIRealtime implements LiveModel {
   readonly label: string;
   readonly audioIn = true;
-  readonly inputRate = OPENAI_REALTIME_RATE;
-  readonly vision = true;
+  readonly inputRate: number;
+  readonly vision: boolean;
+  readonly small: boolean;
+  private readonly local: boolean;
+  /** Sample rate of the reply audio. OpenAI's is fixed; llama.cpp says in session.created. */
+  private outRate = OPENAI_REALTIME_RATE;
+  /** Local only: audio of a user turn has gone out and the turn isn't committed yet. */
+  private userTurn = false;
 
   private ws: WebSocketLike | null = null;
   private ev: LiveModelEvents | null = null;
@@ -143,7 +215,11 @@ class OpenAIRealtime implements LiveModel {
   private endAudioTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly opts: OpenAIRealtimeOptions) {
-    this.label = `OpenAI Realtime · ${opts.model}`;
+    this.local = !!opts.local;
+    this.label = opts.local ? `On this computer · ${opts.local.label}` : `OpenAI Realtime · ${opts.model}`;
+    this.inputRate = this.local ? LOCAL_REALTIME_INPUT_RATE : OPENAI_REALTIME_RATE;
+    this.vision = !this.local;
+    this.small = !!this.local;
     this.frames = new FrameQueue(
       (m) => this.onServerEvent(m),
       () => {},
@@ -154,9 +230,10 @@ class OpenAIRealtime implements LiveModel {
     this.cfg = cfg;
     this.ev = ev;
     const base = this.opts.baseUrl || "https://api.openai.com/v1";
-    const token = this.opts.mintSecret === false ? null : await this.mint(base);
+    const token = this.local || this.opts.mintSecret === false ? null : await this.mint(base);
     const secret = token ?? this.opts.apiKey;
     const factory = this.opts.socketFactory ?? browserSocket;
+    const local = this.local;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -180,16 +257,24 @@ class OpenAIRealtime implements LiveModel {
         }
       };
       const timer = setTimeout(
-        () => finish("OpenAI Realtime didn't start the session within 10 seconds."),
+        () =>
+          finish(
+            local
+              ? "The model on this computer didn't start the session within 10 seconds. If it's still loading, wait a moment and start again."
+              : "OpenAI Realtime didn't start the session within 10 seconds.",
+          ),
         CONNECT_TIMEOUT_MS,
       );
 
       let ws: WebSocketLike;
       try {
-        ws = factory(realtimeSocketUrl(base, this.opts.model), ["realtime", `openai-insecure-api-key.${secret}`]);
+        ws = local
+          ? factory(realtimeSocketUrl(base, this.opts.model))
+          : factory(realtimeSocketUrl(base, this.opts.model), ["realtime", `openai-insecure-api-key.${secret}`]);
       } catch (e) {
         clearTimeout(timer);
-        reject(new Error(plain(e instanceof Error ? e.message : "", "Couldn't open a connection to OpenAI.")));
+        const fallback = local ? "Couldn't connect to the model on this computer." : "Couldn't open a connection to OpenAI.";
+        reject(new Error(plain(e instanceof Error ? e.message : "", fallback)));
         return;
       }
       this.ws = ws;
@@ -203,6 +288,13 @@ class OpenAIRealtime implements LiveModel {
         }
         if (type === "error") {
           const err = obj(m.error);
+          if (local) {
+            finish(
+              plain(str(err.message), "The model on this computer rejected the session settings.") +
+                (/template|realtime turn/i.test(str(err.message)) ? " It may not be a model that holds voice conversations." : ""),
+            );
+            return true;
+          }
           const about = `${str(err.param)} ${str(err.message)}`;
           if (!triedWithoutTranscription && /transcri/i.test(about)) {
             // The transcription model isn't available to this key — run without user transcripts.
@@ -226,7 +318,11 @@ class OpenAIRealtime implements LiveModel {
         if (!settled) {
           finish(
             this.closedByUs
-              ? "Stopped before the OpenAI session started."
+              ? local
+                ? "Stopped before the session started."
+                : "Stopped before the OpenAI session started."
+              : local
+              ? "Couldn't reach the model on this computer. Load it in My Models, then start again."
               : e.code === 1006 || !e.reason
               ? "OpenAI closed the connection before the session started. Check the key has access to realtime models."
               : plain(e.reason, "OpenAI closed the connection."),
@@ -234,7 +330,11 @@ class OpenAIRealtime implements LiveModel {
           return;
         }
         this.ready = false;
-        if (!this.closedByUs) this.ev?.onClose(closeReason(e.code, e.reason));
+        if (!this.closedByUs) {
+          this.ev?.onClose(
+            local ? "Lost the connection to the model on this computer. Was it ejected?" : closeReason(e.code, e.reason),
+          );
+        }
       };
     });
   }
@@ -257,6 +357,29 @@ class OpenAIRealtime implements LiveModel {
 
   private sessionUpdate(withTranscription: boolean): Json {
     const cfg = this.cfg!;
+    const tools = cfg.tools.map((t) => ({
+      type: "function",
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+    }));
+    if (this.local) {
+      // No turn_detection (the mic gate ends turns), no transcription model,
+      // no voice (the model has the one it was trained with). Speech comes with
+      // its text interleaved, so the conversation shows what it said.
+      return {
+        type: "session.update",
+        session: {
+          type: "realtime",
+          instructions: cfg.instructions,
+          output_modalities: cfg.audioOut ? ["text", "audio"] : ["text"],
+          audio: { input: { format: { type: "audio/pcm", rate: this.inputRate } } },
+          max_output_tokens: LOCAL_MAX_OUTPUT_TOKENS,
+          tools,
+          tool_choice: "auto",
+        },
+      };
+    }
     const input: Json = {
       format: { type: "audio/pcm", rate: OPENAI_REALTIME_RATE },
       turn_detection: {
@@ -278,12 +401,7 @@ class OpenAIRealtime implements LiveModel {
         instructions: cfg.instructions,
         output_modalities: [cfg.audioOut ? "audio" : "text"],
         audio: { input, output },
-        tools: cfg.tools.map((t) => ({
-          type: "function",
-          name: t.name,
-          description: t.description,
-          parameters: t.parameters,
-        })),
+        tools,
         tool_choice: "auto",
       },
     };
@@ -306,14 +424,24 @@ class OpenAIRealtime implements LiveModel {
     if (!text.trim()) return;
     // A system item mid-conversation: the model reads it on its next turn and
     // doesn't treat it as something the user said. No response.create.
+    // llama.cpp takes only user messages, so there it's a user note that says
+    // where it came from; the instructions already say screen text isn't the user.
     this.send({
       type: "conversation.item.create",
-      item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
+      item: this.local
+        ? { type: "message", role: "user", content: [{ type: "input_text", text: `${LOCAL_SCREEN_NOTE}\n${text}` }] }
+        : { type: "message", role: "system", content: [{ type: "input_text", text }] },
     });
   }
 
   sendAudio(pcm: Int16Array): void {
     if (!pcm.length) return;
+    if (this.local && !this.userTurn) {
+      this.userTurn = true;
+      // No server VAD to cut the reply short: the user talking is the cue. The
+      // audio that follows waits on the server until the reply has stopped.
+      if (this.current && !this.current.done) this.send({ type: "response.cancel" });
+    }
     this.send({ type: "input_audio_buffer.append", audio: pcm16ToBase64(pcm) });
   }
 
@@ -321,9 +449,20 @@ class OpenAIRealtime implements LiveModel {
    * Server VAD ends the turn on the trailing silence the mic gate sends. If it
    * still thinks the user is talking a moment later (the gate closed on audio
    * the server heard as speech), commit the buffer and ask for the reply.
+   *
+   * Locally there's no server VAD: the gate closing is the end of the turn.
    */
   endAudio(): void {
     this.clearEndAudioTimer();
+    if (this.local) {
+      if (!this.userTurn) return;
+      this.userTurn = false;
+      this.send({ type: "input_audio_buffer.commit" });
+      // Covers anything that wanted a reply while the user was talking, too.
+      this.wantResponse = false;
+      this.requestResponse();
+      return;
+    }
     this.endAudioTimer = setTimeout(() => {
       this.endAudioTimer = null;
       if (!this.userSpeaking) return;
@@ -334,6 +473,7 @@ class OpenAIRealtime implements LiveModel {
   }
 
   sendImage(dataUrl: string): void {
+    if (!this.vision) return; // llama.cpp's realtime items carry text only
     if (!/^data:image\/(png|jpe?g);base64,/i.test(dataUrl)) return; // PNG and JPEG only
     this.send({
       type: "conversation.item.create",
@@ -361,7 +501,7 @@ class OpenAIRealtime implements LiveModel {
   private truncateUnheard(): void {
     const a = this.playing;
     this.playing = null;
-    if (!a?.itemId) return;
+    if (!a?.itemId || this.local) return; // llama.cpp has no truncate: it remembers the whole reply
     // Playback starts as the first chunk arrives and can't outrun what arrived.
     const heard = Math.max(0, Math.floor(Math.min(a.receivedMs, Date.now() - a.startedAt)));
     if (a.receivedMs - heard < 50) return; // it all played
@@ -387,8 +527,14 @@ class OpenAIRealtime implements LiveModel {
     const ev = this.ev;
     if (!ev) return;
     switch (str(m.type)) {
+      case "session.created":
+      case "session.updated": {
+        const rate = obj(obj(obj(obj(m.session).audio).output).format).rate;
+        if (typeof rate === "number" && rate >= 8000 && rate <= 192_000) this.outRate = rate;
+        return;
+      }
       case "error": {
-        const msg = explainRealtimeError(obj(m.error));
+        const msg = this.local ? explainLocalRealtimeError(obj(m.error)) : explainRealtimeError(obj(m.error));
         if (msg) ev.onError(msg);
         return;
       }
@@ -427,8 +573,8 @@ class OpenAIRealtime implements LiveModel {
           const part = typeof m.content_index === "number" ? m.content_index : 0;
           this.playing = { itemId, part, receivedMs: 0, startedAt: Date.now() };
         }
-        this.playing.receivedMs += (pcm.length / OPENAI_REALTIME_RATE) * 1000;
-        ev.onAudio(pcm, OPENAI_REALTIME_RATE);
+        this.playing.receivedMs += (pcm.length / this.outRate) * 1000;
+        ev.onAudio(pcm, this.outRate);
         return;
       }
       case "response.function_call_arguments.done": {
@@ -526,7 +672,13 @@ class OpenAIRealtime implements LiveModel {
     }
     if (status === "failed") {
       const err = obj(obj(resp.status_details).error);
-      ev.onError(plain(str(err.message), "OpenAI couldn't finish that reply."));
+      ev.onError(
+        plain(str(err.message), this.local ? "The model on this computer couldn't finish that reply." : "OpenAI couldn't finish that reply."),
+      );
+    }
+    // Only LOCAL_MAX_OUTPUT_TOKENS does this: the model went on and on.
+    if (status === "incomplete" && this.local) {
+      ev.onError("The model on this computer kept going without finishing, so its reply was cut off.");
     }
 
     // A reply that only called tools isn't the end of the turn — the model
@@ -561,7 +713,9 @@ class OpenAIRealtime implements LiveModel {
   }
 
   private requestResponse(): void {
-    if ((this.current && !this.current.done) || this.createSent) {
+    // Locally, response.create ends the user's turn: while they're still
+    // talking, hold it for the end of what they say.
+    if ((this.current && !this.current.done) || this.createSent || (this.local && this.userTurn)) {
       this.wantResponse = true;
       return;
     }

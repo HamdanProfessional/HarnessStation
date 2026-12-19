@@ -200,6 +200,7 @@ pub fn run() {
             acp::acp_running,
             local::stop_server,
             local::server_status,
+            local::server_log_tail,
             local::transcribe,
             local::stt_serve,
             local::stt_stop,

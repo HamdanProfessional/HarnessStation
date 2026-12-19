@@ -7,6 +7,8 @@ export interface CatalogModel {
   sizeMB: number;
   quant: string;
   blurb: string;
+  /** Downloaded into the same folder first: the projector that lets it see, hear and speak. */
+  mmproj?: { file: string; url: string; sizeMB: number };
 }
 
 /** A staff-pick model with multiple quantizations to choose from. */
@@ -19,6 +21,11 @@ export interface CatalogEntry {
   blurb: string;
   quants: { q: string; sizeMB: number }[];
   defaultQuant?: string;
+  /**
+   * The model's projector (mmproj-*.gguf), for models that see, hear or speak
+   * through one. Without it they load as text-only models.
+   */
+  mmproj?: { file: string; sizeMB: number };
 }
 
 /** Rough GGUF size (MB) for a given param count + quant, for fit badges. */
@@ -96,6 +103,15 @@ export function resolveCatalog(e: CatalogEntry, quant: string): CatalogModel {
     sizeMB: qq.sizeMB,
     quant: qq.q,
     blurb: e.blurb,
+    ...(e.mmproj
+      ? {
+          mmproj: {
+            file: e.mmproj.file,
+            url: `https://huggingface.co/${e.publisher}/${e.repo}/resolve/main/${e.mmproj.file}`,
+            sizeMB: e.mmproj.sizeMB,
+          },
+        }
+      : {}),
   };
 }
 
@@ -135,6 +151,23 @@ export const CATALOG: CatalogEntry[] = [
       { q: "Q8_0", sizeMB: 1189 },
     ],
     defaultQuant: "Q4_K_M",
+  },
+  {
+    publisher: "LiquidAI",
+    repo: "LFM3-Omni-2B-GGUF",
+    fileBase: "LFM3-Omni-2B",
+    displayName: "Liquid LFM3-Omni 2B",
+    params: "2B",
+    blurb:
+      "Hears, sees and talks back. Load it, then pick it in Live to work the screen by voice, all on this computer. Downloads a 0.3 GB speech and vision part with it. LFM Open License: free under $10M a year in revenue.",
+    // Real byte counts (MiB) from the repo.
+    quants: [
+      { q: "Q4_0", sizeMB: 1001 },
+      { q: "Q4_K_M", sizeMB: 1049 },
+      { q: "Q8_0", sizeMB: 1761 },
+    ],
+    defaultQuant: "Q4_K_M",
+    mmproj: { file: "mmproj-LFM3-Omni-2B-Q4_K_M.gguf", sizeMB: 278 },
   },
   {
     publisher: "LiquidAI",
