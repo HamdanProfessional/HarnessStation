@@ -262,7 +262,11 @@ export async function loadSettings(): Promise<Settings> {
     // with no profile chosen means "show me everything", so honour that.
     if (!("activeProfileId" in saved)) s.activeProfileId = undefined;
   } catch {
-    return DEFAULT_SETTINGS;
+    // No settings file: a first run, or the first after a reinstall or reset.
+    // Keys from before are still in the keychain, so pick them up below.
+    // Returning bare defaults made the first save write blanks over them, and
+    // a blank deletes the entry.
+    s = { ...DEFAULT_SETTINGS, providers: DEFAULT_SETTINGS.providers.map((p) => ({ ...p })) };
   }
   // Ensure the default local llama.cpp provider exists. Existing installs saved
   // their own `providers` array, which fully replaces the default seed — so a

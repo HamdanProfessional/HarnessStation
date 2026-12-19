@@ -172,6 +172,11 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   release build then restarted itself with "stopped responding" for no reason,
   and a dev build logged a 60-second hang. Pings now go out during the grace
   period, and only the judging waits. Unit tests cover the loop's decisions.
+- **A reinstall or reset no longer deletes saved API keys.** Keys live in the
+  OS keychain, which outlives `~/.harnessx`. With no settings file, the app
+  started from bare defaults, and its first save wrote a blank key for each
+  built-in provider (OpenAI, Anthropic and the rest). A blank deletes the
+  keychain entry. A first run now picks up the keys that are already there.
 - **The browser build no longer says keys are in the OS keychain.** My Models
   told web users their key was "stored in the OS keychain"; in a browser it
   is in the site's local storage. Setup and My Models now say the key is saved
