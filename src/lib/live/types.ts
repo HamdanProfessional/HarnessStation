@@ -178,6 +178,12 @@ export interface LiveModel {
   readonly inputRate: number;
   /** Accepts images (sendImage). */
   readonly vision: boolean;
+  /**
+   * A small model, such as one running on this computer. It gets each tool
+   * without the optional settings that only fine-tune it, which small models
+   * fill in and then repeat.
+   */
+  readonly small?: boolean;
   connect(cfg: LiveModelConfig, ev: LiveModelEvents): Promise<void>;
   /** A typed (or dictated) instruction from the user. Starts a response. */
   sendText(text: string): void;

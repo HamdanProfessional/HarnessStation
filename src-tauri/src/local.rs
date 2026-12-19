@@ -205,6 +205,11 @@ pub struct HwInfo {
     avx2: bool,
     gpu_name: Option<String>,
     vram_mb: Option<u64>,
+    /// CUDA compute capability, e.g. "6.1" for Pascal. Picks the CUDA build:
+    /// CUDA 13 dropped everything below 7.5.
+    gpu_compute_cap: Option<String>,
+    /// NVIDIA driver version, e.g. "582.99". CUDA 13 builds need 580 or newer.
+    gpu_driver: Option<String>,
 }
 
 #[tauri::command]
@@ -218,28 +223,58 @@ pub fn hw_info() -> HwInfo {
     #[cfg(not(target_arch = "x86_64"))]
     let avx2 = false;
 
-    let (gpu_name, vram_mb) = detect_nvidia().unwrap_or((None, None));
+    let gpu = detect_nvidia().unwrap_or_default();
     HwInfo {
         total_ram_mb,
         avx2,
-        gpu_name,
-        vram_mb,
+        gpu_name: gpu.name,
+        vram_mb: gpu.vram_mb,
+        gpu_compute_cap: gpu.compute_cap,
+        gpu_driver: gpu.driver,
     }
 }
 
-fn detect_nvidia() -> Option<(Option<String>, Option<u64>)> {
+#[derive(Default, Debug, PartialEq)]
+struct NvidiaGpu {
+    name: Option<String>,
+    vram_mb: Option<u64>,
+    compute_cap: Option<String>,
+    driver: Option<String>,
+}
+
+fn detect_nvidia() -> Option<NvidiaGpu> {
+    // compute_cap needs a 2021+ nvidia-smi; an older one rejects the whole
+    // query, so ask again for what it does know rather than report no GPU.
+    nvidia_query("name,memory.total,compute_cap,driver_version").or_else(|| nvidia_query("name,memory.total"))
+}
+
+fn nvidia_query(fields: &str) -> Option<NvidiaGpu> {
     let mut cmd = Command::new("nvidia-smi");
-    cmd.args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]);
+    cmd.args([format!("--query-gpu={fields}").as_str(), "--format=csv,noheader,nounits"]);
     no_window(&mut cmd);
     let out = cmd.output().ok()?;
     if !out.status.success() {
         return None;
     }
     let line = String::from_utf8_lossy(&out.stdout).lines().next()?.to_string();
-    let mut parts = line.rsplitn(2, ',');
-    let vram: u64 = parts.next()?.trim().parse().ok()?;
-    let name = parts.next()?.trim().to_string();
-    Some((Some(name), Some(vram)))
+    parse_nvidia_line(&line, fields.split(',').count())
+}
+
+/// One CSV line of `nvidia-smi --query-gpu`, `fields` columns, name first.
+/// Split from the right: a GPU name can hold a comma, the numbers can't.
+fn parse_nvidia_line(line: &str, fields: usize) -> Option<NvidiaGpu> {
+    let mut parts: Vec<&str> = line.rsplitn(fields, ',').map(str::trim).collect();
+    if parts.len() != fields {
+        return None;
+    }
+    parts.reverse(); // name, memory.total, then compute_cap, driver_version when asked
+    let known = |s: &str| (!s.is_empty() && !s.starts_with('[')).then(|| s.to_string()); // "[N/A]"
+    Some(NvidiaGpu {
+        name: Some(parts[0].to_string()),
+        vram_mb: Some(parts[1].parse().ok()?),
+        compute_cap: parts.get(2).and_then(|s| known(s)),
+        driver: parts.get(3).and_then(|s| known(s)),
+    })
 }
 
 // ---------- downloads ----------
@@ -796,6 +831,11 @@ pub struct LaunchOpts {
     fit_off: bool,
     /// Memory margin per GPU in MB for auto-fit (`--fit-target`).
     fit_target: Option<u32>,
+    /// Open every turn with an empty think block (`--reasoning off`). For
+    /// models not trained to reason, such as LFM3-Omni, whose template would
+    /// otherwise leave the turn open for thinking they never do. Upstream only;
+    /// the flag is recent, so it is sent only when asked for.
+    reasoning_off: bool,
     /// Multi-token prediction (`--spec-type draft-mtp`): speculative decoding
     /// using heads baked into the model, so there's no second draft model and no
     /// second VRAM budget. Roughly 1.5–2x tokens/sec.
@@ -877,6 +917,10 @@ fn launch_flag_args(o: &LaunchOpts, engine: Engine) -> Vec<String> {
         a.push(if engine.is_ik() { "--fit-margin".into() } else { "--fit-target".into() });
         a.push(m.to_string());
     }
+    if o.reasoning_off && !engine.is_ik() {
+        a.push("--reasoning".into());
+        a.push("off".into());
+    }
     // The draft tuning knobs only mean anything alongside a speculative type, so
     // they're gated on `mtp` rather than emitted independently — passing them
     // alone would be a launch that looks configured and isn't.
@@ -948,6 +992,7 @@ pub fn start_server(
     gpu_layers: i32,
     opts: Option<LaunchOpts>,
     engine: Option<Engine>,
+    mmproj: Option<String>,
 ) -> Result<(), String> {
     stop_inner(&state);
     let engine_root = harness_root().join(&engine_dir);
@@ -973,11 +1018,28 @@ pub fn start_server(
         "--jinja".into(),
     ];
 
+    // The projector that lets the model see and hear (images, audio, and for an
+    // omni model its speech output). It sits next to the model as mmproj-*.gguf.
+    if let Some(mm) = mmproj.filter(|m| !m.trim().is_empty()) {
+        let mm_abs = harness_root().join(&mm);
+        if !mm_abs.exists() {
+            return Err(format!("projector file not found: {}", mm_abs.display()));
+        }
+        args.push("--mmproj".into());
+        args.push(mm_abs.to_string_lossy().into_owned());
+    }
+
     // Optional performance flags, added only when requested.
     args.extend(launch_flag_args(&opts.unwrap_or_default(), engine.unwrap_or_default()));
 
+    // The server's own log, so a failed load can say why (an engine too old for
+    // the model's architecture reads very differently from running out of memory).
+    let (out, err) = match server_log_files() {
+        Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
+        None => (Stdio::null(), Stdio::null()),
+    };
     let mut cmd = Command::new(&exe);
-    cmd.args(&args).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(&args).stdout(out).stderr(err);
     no_window(&mut cmd);
     let child = cmd.spawn().map_err(|e| e.to_string())?;
     *state.0.lock().unwrap() = Some(ServerInfo { child, model: model_path, port });
@@ -987,6 +1049,32 @@ pub fn start_server(
 #[tauri::command]
 pub fn stop_server(state: State<LocalServer>) {
     stop_inner(&state);
+}
+
+fn server_log_path() -> PathBuf {
+    harness_root().join("logs").join("llama-server.log")
+}
+
+/// A fresh log for this launch, shared by stdout and stderr.
+fn server_log_files() -> Option<(std::fs::File, std::fs::File)> {
+    let path = server_log_path();
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let f = std::fs::File::create(&path).ok()?;
+    let g = f.try_clone().ok()?;
+    Some((f, g))
+}
+
+/// The last `lines` lines of the current llama-server log ("" if there is none).
+#[tauri::command]
+pub fn server_log_tail(lines: Option<usize>) -> String {
+    let Ok(bytes) = std::fs::read(server_log_path()) else {
+        return String::new();
+    };
+    // Only the end matters, and a long session can write megabytes.
+    let start = bytes.len().saturating_sub(64 * 1024);
+    let text = String::from_utf8_lossy(&bytes[start..]);
+    let all: Vec<&str> = text.lines().collect();
+    all[all.len().saturating_sub(lines.unwrap_or(40))..].join("\n")
 }
 
 #[derive(Serialize)]
@@ -1032,6 +1120,51 @@ pub fn kill_on_exit(app: &AppHandle) {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+
+    #[test]
+    fn reasoning_off_is_upstream_only() {
+        let o = LaunchOpts { reasoning_off: true, ..Default::default() };
+        assert_eq!(launch_flag_args(&o, Engine::LlamaCpp), vec!["--reasoning", "off"]);
+        assert!(launch_flag_args(&o, Engine::IkLlama).is_empty());
+    }
+
+    #[test]
+    fn reasoning_off_survives_the_fork_mtp_early_return() {
+        let o = LaunchOpts { reasoning_off: true, mtp: true, ..Default::default() };
+        assert_eq!(launch_flag_args(&o, Engine::LlamaCpp), vec!["--reasoning", "off", "--spec-type", "draft-mtp"]);
+    }
+
+    #[test]
+    fn nvidia_line_with_compute_cap_and_driver() {
+        let g = parse_nvidia_line("Quadro P1000, 4096, 6.1, 582.99", 4).unwrap();
+        assert_eq!(g.name.as_deref(), Some("Quadro P1000"));
+        assert_eq!(g.vram_mb, Some(4096));
+        assert_eq!(g.compute_cap.as_deref(), Some("6.1"));
+        assert_eq!(g.driver.as_deref(), Some("582.99"));
+    }
+
+    #[test]
+    fn nvidia_line_keeps_a_comma_in_the_name() {
+        let g = parse_nvidia_line("NVIDIA RTX A2000, Laptop GPU, 4096, 8.6, 591.10", 4).unwrap();
+        assert_eq!(g.name.as_deref(), Some("NVIDIA RTX A2000, Laptop GPU"));
+        assert_eq!(g.compute_cap.as_deref(), Some("8.6"));
+    }
+
+    #[test]
+    fn nvidia_line_from_an_older_query() {
+        let g = parse_nvidia_line("GeForce GTX 1060 6GB, 6144", 2).unwrap();
+        assert_eq!(g.vram_mb, Some(6144));
+        assert_eq!(g.compute_cap, None);
+        assert_eq!(g.driver, None);
+    }
+
+    #[test]
+    fn nvidia_line_unknown_fields_are_none() {
+        let g = parse_nvidia_line("Tesla K80, 11441, [N/A], 470.82", 4).unwrap();
+        assert_eq!(g.compute_cap, None);
+        assert_eq!(g.driver.as_deref(), Some("470.82"));
+        assert!(parse_nvidia_line("garbage", 4).is_none());
+    }
 
     #[test]
     fn unset_options_emit_nothing() {

@@ -169,7 +169,15 @@ interface DlState {
   total: number | null;
   done: boolean;
   error?: string;
+  /** "1 of 2" while a model's projector downloads, "2 of 2" for the model after it. */
+  part?: string;
 }
+
+/**
+ * A projector downloads under its own progress id, so that its "done" isn't
+ * read as the model's. Its progress is shown on the model's card.
+ */
+const PROJECTOR_ID = ":projector";
 
 export function DiscoverView() {
   const { setView, addCloudProvider, settings, saveSettings } = useStore();
@@ -198,10 +206,15 @@ export function DiscoverView() {
     void hwInfo().then(setHw);
     const un = onDownloadProgress((p) => {
       if (!p.id.startsWith("model-")) return;
-      setDownloads((d) => ({
-        ...d,
-        [p.id]: { received: p.received, total: p.total, done: p.done },
-      }));
+      const projector = p.id.endsWith(PROJECTOR_ID);
+      const id = projector ? p.id.slice(0, -PROJECTOR_ID.length) : p.id;
+      setDownloads((d) => {
+        if (d[id]?.error) return d;
+        return {
+          ...d,
+          [id]: { received: p.received, total: p.total, done: !projector && p.done, part: d[id]?.part },
+        };
+      });
     });
     return () => {
       void un.then((f) => f());
@@ -210,9 +223,15 @@ export function DiscoverView() {
 
   const start = async (m: CatalogModel, autoRun = false) => {
     const id = `model-${m.file}`;
-    setDownloads((d) => ({ ...d, [id]: { received: 0, total: null, done: false } }));
+    const part = (n: number) => (m.mmproj ? `${n} of 2` : undefined);
+    setDownloads((d) => ({ ...d, [id]: { received: 0, total: null, done: false, part: part(1) } }));
     const dest = `models/${m.publisher}/${m.model}/${m.file}`;
     try {
+      // The projector first, so the model file finishing is the end of it all.
+      if (m.mmproj) {
+        await downloadFile(m.mmproj.url, `models/${m.publisher}/${m.model}/${m.mmproj.file}`, id + PROJECTOR_ID);
+        setDownloads((d) => ({ ...d, [id]: { received: 0, total: null, done: false, part: part(2) } }));
+      }
       await downloadFile(m.url, dest, id);
       // Download-to-run: hand the model to My Models, which starts it as soon as
       // its scan sees the file. One decision instead of download → switch view →
@@ -365,6 +384,7 @@ export function DiscoverView() {
       return (
         <span className="hint">
           {pct !== null ? `${pct}%` : `${(dl.received / 1024 / 1024).toFixed(0)} MB`}
+          {dl.part && ` · part ${dl.part}`}
         </span>
       );
     return (
@@ -593,7 +613,8 @@ export function DiscoverView() {
                   <b>{e.displayName}</b> <span className="hint">({e.params})</span>
                   <div className="hint">
                     {e.publisher}/{e.repo} · {(m.sizeMB / 1024).toFixed(1)} GB
-                    {fitSpan(m.sizeMB, m.file)}
+                    {m.mmproj && ` + ${(m.mmproj.sizeMB / 1024).toFixed(1)} GB speech and vision`}
+                    {fitSpan(m.sizeMB + (m.mmproj?.sizeMB ?? 0), m.file)}
                   </div>
                   <div className="hint">{e.blurb}</div>
                 </div>

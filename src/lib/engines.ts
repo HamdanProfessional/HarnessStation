@@ -34,6 +34,71 @@ export function engineKindOf(dir: string): EngineKind {
 export const isIk = (k: EngineKind) => k === "ik_llama";
 
 /**
+ * The llama.cpp build number in an installed engine's name or a release tag
+ * (`engines/llama.cpp-b13368-cuda-12.4` → 13368), or null when there isn't one.
+ */
+export function engineBuild(dirOrTag: string): number | null {
+  const m = /(?:^|[-/])b(\d{3,})(?=-|$)/i.exec(dirOrTag);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Installed engines, newest build first. A plain string sort put b9800 ahead
+ * of b13368, so an update was installed and then never used.
+ */
+export function newestEngineFirst(dirs: string[]): string[] {
+  return [...dirs].sort((a, b) => {
+    const x = engineBuild(a);
+    const y = engineBuild(b);
+    if (x !== y) return (y ?? -1) - (x ?? -1);
+    return b.localeCompare(a);
+  });
+}
+
+/** "llama.cpp b13368 · CUDA 12.4" for `engines/llama.cpp-b13368-cuda-12.4`. */
+export function engineLabel(dir: string): string {
+  const m = /llama\.cpp-(b\d+)-(.+)$/i.exec(dir.replace(/[\\/]+$/, ""));
+  if (!m) return dir.replace(/^engines[\\/]/, "");
+  const kind = m[2]
+    .replace(/^cuda-?/i, "CUDA ")
+    .replace(/^vulkan$/i, "Vulkan")
+    .replace(/^cpu$/i, "CPU")
+    .trim();
+  return `llama.cpp ${m[1]} · ${kind}`;
+}
+
+/**
+ * The oldest llama.cpp build that can load a model, judged from its file name,
+ * or null when any build will do. Loading on an older engine fails with an
+ * unknown-architecture error that otherwise looks like running out of memory.
+ */
+export function minEngineBuildFor(file: string): number | null {
+  // LFM3 (and its Omni and Audio variants): support landed in b11960.
+  if (/lfm-?3/i.test(file)) return 11960;
+  return null;
+}
+
+/**
+ * Launch settings a model needs to behave, judged from its file name.
+ * LFM3-Omni and LFM3-Audio aren't trained to reason: Liquid's docs run them
+ * with `--reasoning off`, so each turn opens with an empty think block instead
+ * of one left open for thinking the model never does.
+ */
+export function modelLaunchHints(file: string): { reasoningOff?: boolean } {
+  return /lfm-?3.*(omni|audio)/i.test(file) ? { reasoningOff: true } : {};
+}
+
+/**
+ * The least context a model is useful with, or null for no opinion. A voice
+ * conversation keeps every second of what was said and spoken back in the
+ * context, so the chat default of 4096 runs out within a few exchanges.
+ */
+export function minContextFor(file: string): number | null {
+  return /lfm-?3.*(omni|audio)/i.test(file) ? VOICE_MIN_CTX : null;
+}
+export const VOICE_MIN_CTX = 16_384;
+
+/**
  * Whether the engine takes the `--spec-draft-*` tuning flags alongside MTP.
  *
  * Upstream does. ik_llama has MTP — it names the stage `mtp` rather than

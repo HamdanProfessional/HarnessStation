@@ -78,8 +78,9 @@ screen as it changes and clicks, types and scrolls while you talk. It can work
 in a practice shop, the built-in browser, your Chrome, or a Windows app. It
 skips the screenshot loop: the screen reaches the model as a short text list of
 controls, then only what changed, about 70 tokens a step instead of a
-1,000-plus-token picture. Use a realtime voice model (OpenAI, Gemini) or type to
-any chat model, including a local one. Touch the mouse to take over. It asks
+1,000-plus-token picture. Use a realtime voice model (OpenAI, Gemini), talk to
+one on your own computer (Liquid LFM3-Omni through llama.cpp), or type to any
+chat model, including a local one. Touch the mouse to take over. It asks
 before anything that pays, sends or deletes, and Escape twice stops it.
 
 **Automation** — save a role as an agent, chain steps into a workflow, run either

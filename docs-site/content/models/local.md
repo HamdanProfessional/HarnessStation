@@ -23,6 +23,38 @@ models, and a server you start from the Developer tab.
 Both are detected automatically if they're running when you open
 **Settings › Providers**.
 
+### Or nothing at all: the built-in engine
+
+The desktop app can run models itself, through [llama.cpp](https://github.com/ggml-org/llama.cpp).
+Pick one under **Discover › Local models** and press **Download & run**. The
+first time, the app also downloads the engine and chooses the build for your
+computer:
+
+- **NVIDIA GPU:** the newest CUDA build your card and driver can run. CUDA 13
+  needs a GTX 16- or RTX 20-series card or newer, and driver 580 or newer.
+  Older cards such as the GTX 10 series get CUDA 12.
+- **Other GPUs, or a GPU too old for CUDA:** Vulkan.
+- **No GPU:** the CPU build.
+
+New model families need a newer engine. **My Models** shows the installed
+engine with an **Update engine** button. A model known to need a newer build,
+such as LFM3, updates it before loading. If a model won't load, My Models
+reads the engine's log and says why, for example "This version of llama.cpp
+can't run lfm3 models" or that it didn't fit in memory. The full log is in
+`~/.harnessx/logs/llama-server.log`.
+
+### Models that see, hear or speak
+
+Some models come with a second, smaller file, the **projector**
+(`mmproj-*.gguf`), which lets them take in pictures and sound, and for a few
+of them, speak. Discover downloads it along with the model. A projector in the
+same folder as the model loads with it, and My Models marks the model
+"with its projector (sees and hears)". Without it, the model loads text-only.
+
+**Liquid LFM3-Omni 2B** is one of these. It hears and talks back, so once it's
+loaded, [Live](../guide/live) offers it as a voice model that runs entirely on
+this computer.
+
 ## What will fit
 
 The limit is memory. A rough guide for 4-bit quantised models:

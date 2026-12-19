@@ -13,6 +13,28 @@ export interface ToolOptions {
   target: LiveTargetKind;
   /** The target can capture a picture and the model can see one. */
   canLook: boolean;
+  /** A small model: each tool with only the arguments that change what it does. See TUNING. */
+  lean?: boolean;
+}
+
+/**
+ * Optional settings that only fine-tune a tool. A small model fills them in
+ * anyway and can then repeat them: LFM3-Omni 2B wrote `"max_chars":6000`
+ * into read_text over and over until its reply was cut off, half a minute a
+ * step. Left out, they take their defaults.
+ */
+const TUNING: Record<string, string[]> = { read_text: ["max_chars"], wait: ["seconds"], type: ["replace"] };
+
+function withoutTuning(t: LiveToolDef): LiveToolDef {
+  const drop = TUNING[t.name];
+  if (!drop) return t;
+  const params = t.parameters as { properties?: Record<string, unknown> };
+  const properties = Object.fromEntries(Object.entries(params.properties ?? {}).filter(([k]) => !drop.includes(k)));
+  const description =
+    t.name === "type"
+      ? "Type text into a field, replacing what's there. Set submit to press Enter afterwards (e.g. to run a search)."
+      : t.description;
+  return { ...t, description, parameters: { ...t.parameters, properties } };
 }
 
 export function liveTools(o: ToolOptions): LiveToolDef[] {
@@ -95,7 +117,7 @@ export function liveTools(o: ToolOptions): LiveToolDef[] {
       parameters: { type: "object", properties: {} },
     });
   }
-  return tools;
+  return o.lean ? tools.map(withoutTuning) : tools;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));

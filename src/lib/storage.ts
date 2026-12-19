@@ -12,6 +12,7 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import type { Agent, Chat, KnowledgeBase, Preset, Schedule, Settings, Template, Tool, ToolSet, Workflow } from "./types";
+import { newestEngineFirst } from "./engines";
 
 const ROOT = ".harnessx";
 const CONV = `${ROOT}/conversations`;
@@ -658,9 +659,35 @@ export interface LocalModel {
   file: string;
   relPath: string; // relative to ~/.harnessx, e.g. models/pub/repo/file.gguf
   sizeMB: number;
+  /**
+   * The projector beside it (models/pub/repo/mmproj-*.gguf), which lets the
+   * model see and hear, and an omni model speak. Passed as --mmproj on load.
+   */
+  mmproj?: string;
 }
 
 const MODELS = `${ROOT}/models`;
+
+export const isProjectorFile = (name: string) => /(^|[-_.])mmproj([-_.]|$)/i.test(name);
+
+/**
+ * The GGUFs of one model folder, split into models and the projector each one
+ * loads with. A projector is never a model of its own (it can't be loaded
+ * alone). With several (a Q8_0 and an F16, say), the one sharing the model's
+ * quant wins, then the first by name.
+ */
+export function pairProjectors(files: string[]): { file: string; mmproj?: string }[] {
+  const ggufs = files.filter((f) => f.toLowerCase().endsWith(".gguf")).sort((a, b) => a.localeCompare(b));
+  const projectors = ggufs.filter(isProjectorFile);
+  const quantOf = (f: string) => /[-_.]((?:I?Q\d[\w]*)|F16|BF16|F32)\.gguf$/i.exec(f)?.[1]?.toUpperCase();
+  return ggufs
+    .filter((f) => !isProjectorFile(f))
+    .map((file) => {
+      const q = quantOf(file);
+      const mmproj = projectors.find((p) => q && quantOf(p) === q) ?? projectors[0];
+      return mmproj ? { file, mmproj } : { file };
+    });
+}
 
 /** Scan models/<publisher>/<model>/*.gguf (LM Studio disk convention). */
 export async function listLocalModels(): Promise<LocalModel[]> {
@@ -670,16 +697,24 @@ export async function listLocalModels(): Promise<LocalModel[]> {
     if (!pub.isDirectory || !pub.name) continue;
     for (const repo of await readDir(`${MODELS}/${pub.name}`, opts)) {
       if (!repo.isDirectory || !repo.name) continue;
-      for (const f of await readDir(`${MODELS}/${pub.name}/${repo.name}`, opts)) {
-        if (!f.name?.toLowerCase().endsWith(".gguf")) continue;
-        const rel = `models/${pub.name}/${repo.name}/${f.name}`;
+      const dir = `models/${pub.name}/${repo.name}`;
+      const names = (await readDir(`${ROOT}/${dir}`, opts)).flatMap((f) => (!f.isDirectory && f.name ? [f.name] : []));
+      for (const { file, mmproj } of pairProjectors(names)) {
+        const rel = `${dir}/${file}`;
         let sizeMB = 0;
         try {
           sizeMB = Math.round((await stat(`${ROOT}/${rel}`, opts)).size / (1024 * 1024));
         } catch {
           /* size stays 0 */
         }
-        found.push({ publisher: pub.name, model: repo.name, file: f.name, relPath: rel, sizeMB });
+        found.push({
+          publisher: pub.name,
+          model: repo.name,
+          file,
+          relPath: rel,
+          sizeMB,
+          ...(mmproj ? { mmproj: `${dir}/${mmproj}` } : {}),
+        });
       }
     }
   }
@@ -695,11 +730,7 @@ export async function listEngines(): Promise<string[]> {
   const dir = `${ROOT}/engines`;
   if (!(await exists(dir, opts))) return [];
   const entries = await readDir(dir, opts);
-  return entries
-    .filter((e) => e.isDirectory && e.name)
-    .map((e) => `engines/${e.name}`)
-    .sort()
-    .reverse();
+  return newestEngineFirst(entries.filter((e) => e.isDirectory && e.name).map((e) => `engines/${e.name}`));
 }
 
 // ---------- semantic search vectors ----------
