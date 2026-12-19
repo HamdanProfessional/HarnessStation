@@ -29,8 +29,6 @@ export interface HostContext {
   runTool: (id: string, args: Record<string, unknown>) => Promise<string>;
   searchKnowledge: (query: string) => Promise<string>;
   describe: () => ReturnType<typeof describeSelf>;
-  /** Surfaced in the UI so the user can see what their devices are doing. */
-  onActivity?: (line: string) => void;
 }
 
 export async function startHost(ctx: HostContext): Promise<void> {
@@ -45,26 +43,18 @@ export async function stopHost(): Promise<void> {
   stop = null;
 }
 
-export function hostRunning(): boolean {
-  return stop !== null;
-}
-
 async function handle(ctx: HostContext, req: InboundRequest): Promise<void> {
-  const label = `${req.peerName} → ${req.method}`;
   try {
     const refusal = authorize(req, ctx.share(), ctx.peers());
     if (refusal) {
-      ctx.onActivity?.(`${label}: refused (${refusal})`);
       await replyTo(req.rid, null, refusal);
       return;
     }
 
     const result = await run(ctx, req);
-    ctx.onActivity?.(`${label}: ok`);
     await replyTo(req.rid, result);
   } catch (e) {
     const message = (e as Error).message || String(e);
-    ctx.onActivity?.(`${label}: failed — ${message}`);
     // Report the failure rather than letting the peer time out.
     await replyTo(req.rid, null, message).catch(() => {});
   }

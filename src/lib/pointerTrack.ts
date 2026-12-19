@@ -37,11 +37,3 @@ export function pointerPosition(): { x: number; y: number } {
   return pos;
 }
 
-/** Test seam: forget the listener and recentre. */
-export function resetPointerTracking(): void {
-  if (listening && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    window.removeEventListener("mousemove", onMove);
-  }
-  listening = false;
-  pos = { x: 0, y: 0 };
-}

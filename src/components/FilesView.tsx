@@ -18,8 +18,8 @@ import {
 } from "../lib/files";
 
 /**
- * A file browser for the workspace — on the web build this is the tree the v86
- * Linux VM mounts at /mnt, so it's how you actually see the VM's files and their
+ * A file browser for the workspace — on the web build this is the same OPFS tree
+ * the file tools and terminal use, so it's how you actually see their files and their
  * content. On desktop it browses the app's working directory. Left pane lists a
  * directory; clicking a file opens it in the viewer on the right.
  */
@@ -161,8 +161,8 @@ export function FilesView() {
       </div>
 
       <p className="hint files-hint">
-        The shared workspace — on the web build this is the same tree the Linux VM sees at{" "}
-        <code>/mnt</code>. Files created by the model, the terminal, and Linux all appear here.
+        The shared workspace — on the web build this is the same OPFS tree the file tools,
+        Python and the terminal use. Files created by the model all appear here.
       </p>
 
       <div className="files-crumbs">

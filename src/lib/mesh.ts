@@ -22,8 +22,6 @@ export interface MeshShare {
   knowledge: boolean;
 }
 
-export const NO_SHARING: MeshShare = { models: false, tools: false, knowledge: false };
-
 export interface MeshPeer {
   id: string;
   name: string;

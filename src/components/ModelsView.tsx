@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ENGINE_BLURB,
   ENGINE_LABEL,
@@ -18,6 +18,7 @@ import { dotState, pageStats, providerBadges } from "../lib/providerStatus";
 import { rateLimitBadge } from "../lib/quota";
 import { keyCount } from "../lib/rotation";
 import {
+  AUTO_LOAD_MODEL_KEY,
   hwInfo,
   installEngine,
   LOCAL_PORT,
@@ -382,6 +383,21 @@ export function ModelsView() {
     }
   };
 
+  // Discover sets this after "Download & run". Wait for the scan to see the
+  // file, then load it once and clear the handoff. The ref stops a re-render
+  // from starting the same model twice while the first load is in flight.
+  const autoLoadTried = useRef(false);
+  useEffect(() => {
+    if (autoLoadTried.current || !models.length) return;
+    const wanted = sessionStorage.getItem(AUTO_LOAD_MODEL_KEY);
+    if (!wanted) return;
+    const model = models.find((m) => m.relPath === wanted);
+    if (!model) return;
+    autoLoadTried.current = true;
+    sessionStorage.removeItem(AUTO_LOAD_MODEL_KEY);
+    void load(model);
+  }, [models, load]);
+
   const eject = async () => {
     await stopServer();
     setStatus(await serverStatus());
@@ -570,11 +586,12 @@ export function ModelsView() {
       <div className="settings-header">
         <h1>My Models</h1>
         <div className="grow" />
+        <button className="btn" onClick={() => setView("lab")}>Open Lab</button>
         <button className="btn" onClick={() => setView("discover")}>Browse catalog</button>
       </div>
       {isWeb() && (
         <GetDesktopApp
-          reason="Downloading and running local GGUF models (llama.cpp) happens on your machine — that needs the desktop app. In the browser, run small models on WebGPU from Settings → Providers."
+          reason="Downloading and running native GGUF models (llama.cpp) happens on your machine — that needs the desktop app. In the browser, run small models on WebGPU from the first-run card, Discover or Settings → Providers."
         />
       )}
       {notice && <p className="hint">{notice}</p>}
@@ -591,8 +608,8 @@ export function ModelsView() {
               <span className="model-stat-of">/{stats.total}</span>
             </span>
             <span className="model-stat-label">
-              providers checked
-              {stats.needKey > 0 && <> · {stats.needKey} need a key</>}
+              services answering
+              {stats.needKey > 0 && <> · {stats.needKey} not connected</>}
             </span>
           </div>
           <div className="model-stat">
@@ -604,7 +621,7 @@ export function ModelsView() {
               {status.running ? "On" : "Off"}
             </span>
             <span className="model-stat-label">
-              {status.running ? `local server :${status.port}` : "no local model loaded"}
+              {status.running ? `local server :${status.port}` : "no local AI running"}
             </span>
           </div>
         </div>
@@ -649,7 +666,7 @@ export function ModelsView() {
 
       <section>
         <div className="provider-row">
-          <h2 className="grow">Connected providers</h2>
+          <h2 className="grow">Your AI services</h2>
           {canRotate && (
             <label
               className="agent-check inline"
@@ -693,7 +710,11 @@ export function ModelsView() {
           <EmptyState
             icon={<IconCloud size={22} />}
             title="No cloud providers yet"
-            hint="Add a provider below. Your key is stored in the OS keychain — never sent to us."
+            hint={
+              isWeb()
+                ? "Add a provider below. Your key is saved in this browser only."
+                : "Add a provider below. Your key is stored in the OS keychain — never sent to us."
+            }
           />
         )}
         {/* The wider-audience path: when no provider has a key set, the row of
@@ -714,7 +735,7 @@ export function ModelsView() {
               ))}
             </div>
             <p className="hint">
-              Each card adds the provider and prompts for a key. Don't have one yet?{" "}
+              Pick a service and paste its key. Don't have one yet?{" "}
               <button className="link-btn" onClick={() => setView("discover")}>Browse the full catalog</button>.
             </p>
           </div>
@@ -723,7 +744,7 @@ export function ModelsView() {
         {unkeyedProviders.length > 0 && (
           <div className="quick-add">
             <p className="hint">
-              Add a key to one of these:{" "}
+              Connect one of these with a key:{" "}
               {unkeyedProviders.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && " · "}
@@ -815,10 +836,14 @@ export function ModelsView() {
                 {!localish && (
                   <button
                     className="btn small"
-                    title="Add another API key for this provider — turns rotate across all of them"
+                    title={
+                      p.apiKey.trim()
+                        ? "Add a backup key for this service. Requests take turns across all of them."
+                        : "Paste an API key to connect this service"
+                    }
                     onClick={() => void addKey(p.id)}
                   >
-                    + Key
+                    {p.apiKey.trim() ? "+ Backup key" : "Add key"}
                   </button>
                 )}
                 <button className="btn small" onClick={() => (editing ? setEditProvider(null) : openEdit(p.id))}>

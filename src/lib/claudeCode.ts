@@ -136,7 +136,6 @@ let seq = 0;
 export const nextRunId = () => ++seq;
 
 export const claudeProbe = () => invoke<string | null>("claude_probe");
-export const claudeStatus = () => invoke<{ running: boolean; run_id: number | null }>("claude_status");
 export const claudeStart = (spec: LaunchSpec, runId: number) =>
   invoke("claude_start", { spec, runId });
 export const claudeSend = (text: string) => invoke("claude_send", { text });

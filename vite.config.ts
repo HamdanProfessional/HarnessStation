@@ -27,6 +27,16 @@ export default defineConfig(async () => ({
     },
   },
 
+  // ONNX Runtime (Kokoro's engine) finds its .wasm with
+  // `new URL("ort-wasm-simd-threaded.jsep.wasm", import.meta.url)`. Pre-bundling
+  // moves its code into node_modules/.vite/deps/, where that file doesn't exist,
+  // and the dev server answers with index.html instead. Served from its own
+  // package, the URL resolves to the real file. Dev only — `vite build` rewrites
+  // the URL to an emitted asset either way. See useBundledOnnxRuntime in kokoro.ts.
+  optimizeDeps: {
+    exclude: ["onnxruntime-web"],
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

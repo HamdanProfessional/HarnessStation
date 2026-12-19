@@ -23,6 +23,10 @@ export interface WebLlmModel {
   size: string; // rough download size, shown before committing to it
 }
 export const WEBLLM_MODELS: WebLlmModel[] = [
+  // The first-run default: small enough to download on a whim, and flagged
+  // low-resource by WebLLM. Tool calling is limited on a model this size; the
+  // 1B entry below is the better agent once the user wants one.
+  { id: "SmolLM2-360M-Instruct-q4f16_1-MLC", label: "SmolLM2 360M", size: "~0.3 GB" },
   { id: "Llama-3.2-1B-Instruct-q4f16_1-MLC", label: "Llama 3.2 1B", size: "~0.9 GB" },
   { id: "Llama-3.2-3B-Instruct-q4f16_1-MLC", label: "Llama 3.2 3B", size: "~2.0 GB" },
   { id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", label: "Qwen2.5 1.5B", size: "~1.1 GB" },
@@ -37,7 +41,6 @@ export const WEBLLM_MODELS: WebLlmModel[] = [
 type Engine = import("@mlc-ai/web-llm").MLCEngineInterface;
 let engine: Engine | null = null;
 let loadedModel = "";
-let loadingModel = "";
 
 /** Push a one-line loading status into the chat's activity row. */
 async function setActivity(text: string): Promise<void> {
@@ -56,7 +59,6 @@ async function getEngine(
   // Default: surface load progress in the chat activity row. A caller (the
   // Settings download button) can capture it instead.
   const report = onProgress ?? ((r: ProgressReport) => void setActivity(r.text || `Loading ${model}…`));
-  loadingModel = model;
   try {
     if (!engine) {
       engine = await webllm.CreateMLCEngine(model, { initProgressCallback: report });
@@ -66,15 +68,9 @@ async function getEngine(
     }
     loadedModel = model;
   } finally {
-    loadingModel = "";
     if (!onProgress) await setActivity("");
   }
   return engine;
-}
-
-/** Is a model currently downloading/initialising? (for the UI). */
-export function webllmLoading(): string {
-  return loadingModel;
 }
 
 /**

@@ -12,7 +12,7 @@ import { resolve } from "node:path";
  *   - redirectModules() redirects specific relative modules (whisper.ts) whose
  *     engine can't run in a browser to a shim that keeps the same public API.
  *
- *   npm run web:dev
+ *   npm run dev            # same as web:dev
  *   npm run web:build      # static site -> web/dist
  */
 const shim = (name: string) => resolve(__dirname, "shims", name);
@@ -61,6 +61,17 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Name the 6 MB WebLLM chunk after itself. Without this it is called
+        // `index-*.js`, which makes build logs and the bundle guard read it as
+        // the entry chunk.
+        manualChunks(id) {
+          if (id.includes("@mlc-ai/web-llm")) return "web-llm";
+          return undefined;
+        },
+      },
+    },
   },
   server: { port: 5175 },
 });

@@ -15,12 +15,12 @@ describe("Essentials profile", () => {
     for (const id of ESSENTIALS_HIDDEN) expect(navIds).toContain(id);
   });
 
-  it("leaves a first-run user three nav destinations", () => {
+  it("leaves a first-run user four nav destinations", () => {
     const hidden = new Set<string>(ESSENTIALS_HIDDEN);
     const visible = NAV_VIEWS.filter((v) => !hidden.has(v.id)).map((v) => v.id);
-    // Discover (how you connect a model), My Models, Tools. Chat and Settings
-    // are not views and are always present.
-    expect(visible).toEqual(["discover", "models", "tools"]);
+    // Discover (how you connect a model), My Models, Live, Tools. Chat and
+    // Settings are not views and are always present.
+    expect(visible).toEqual(["discover", "models", "live", "tools"]);
   });
 
   it("ships active on a fresh install", () => {

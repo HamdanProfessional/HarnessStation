@@ -235,10 +235,6 @@ export async function deleteAccount(): Promise<void> {
 
 let syncing = false;
 
-export async function isReady(): Promise<boolean> {
-  return (await sessionToken()) !== "" && !!(await loadKey());
-}
-
 /** Encrypt the local snapshot and upload it. */
 export async function pushNow(): Promise<void> {
   const cloud = useStore.getState().settings.cloud;

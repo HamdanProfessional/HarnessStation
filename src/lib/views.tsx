@@ -15,6 +15,8 @@ import {
   IconPlug,
   IconFolder,
   IconBolt,
+  IconFlask,
+  IconSparkle,
 } from "../components/icons";
 
 /**
@@ -55,11 +57,13 @@ export const VIEWS: ViewDef[] = [
   // ---- Library ----
   { id: "discover", label: "Discover", loadLabel: "Opening Discover…", section: "library", Icon: IconCompass, Component: L(() => import("../components/DiscoverView"), "DiscoverView") },
   { id: "models", label: "My Models", loadLabel: "Loading your models…", section: "library", Icon: IconBox, Component: L(() => import("../components/ModelsView"), "ModelsView") },
+  { id: "lab", label: "Lab", loadLabel: "Opening the Lab…", section: "library", Icon: IconFlask, Component: L(() => import("../components/LabView"), "LabView") },
   { id: "compare", label: "Compare", loadLabel: "Opening Compare…", section: "library", Icon: IconColumns, Component: L(() => import("../components/CompareView"), "CompareView") },
   { id: "evals", label: "Evals", loadLabel: "Loading evals…", section: "library", Icon: IconGrid, Component: L(() => import("../components/EvalsView"), "EvalsView") },
   { id: "benchmarks", label: "Benchmarks", loadLabel: "Loading benchmarks…", section: "library", Icon: IconChart, Component: L(() => import("../components/BenchmarksView"), "BenchmarksView") },
 
   // ---- Automation ----
+  { id: "live", label: "Live", loadLabel: "Opening Live…", section: "automation", Icon: IconSparkle, Component: L(() => import("../components/LiveView"), "LiveView") },
   { id: "agents", label: "Agents", loadLabel: "Loading agents…", section: "automation", Icon: IconAgent, Component: L(() => import("../components/AgentsView"), "AgentsView") },
   { id: "skills", label: "Skills", loadLabel: "Loading skills…", section: "automation", Icon: IconBook, Component: L(() => import("../components/SkillsView"), "SkillsView") },
   { id: "knowledge", label: "Knowledge", loadLabel: "Loading knowledge bases…", section: "automation", Icon: IconBook, Component: L(() => import("../components/KnowledgeView"), "KnowledgeView") },

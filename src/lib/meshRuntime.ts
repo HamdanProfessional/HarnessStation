@@ -40,13 +40,6 @@ function share(): MeshShare {
 let peersCache: MeshPeer[] = [];
 let poll: number | null = null;
 
-/** A running log of what other devices have asked for, shown in the UI. */
-const activity: string[] = [];
-
-export function meshActivity(): string[] {
-  return activity;
-}
-
 export async function startMesh(): Promise<void> {
   const store = useStore.getState();
   // Peers are remembered by Rust for the session and re-seeded here on restart,
@@ -121,12 +114,6 @@ export async function startMesh(): Promise<void> {
         settings.providers.find((p) => p.id === (kb.embedProviderId || settings.embedProviderId)),
       );
       return text || "Nothing relevant found on that device.";
-    },
-
-    onActivity: (line) => {
-      activity.push(`${new Date().toISOString().slice(11, 19)}  ${line}`);
-      // A log nobody reads shouldn't grow without bound.
-      if (activity.length > 200) activity.splice(0, activity.length - 200);
     },
   });
 }

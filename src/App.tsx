@@ -11,12 +11,13 @@ import { DialogHost } from "./components/Dialog";
 import { ContextMenu } from "./components/ContextMenu";
 import { Toaster } from "./components/Toaster";
 import { CommandPalette } from "./components/CommandPalette";
+import { SetupDialog } from "./components/FirstRunKey";
+import { isSimpleMode, NARROW_PX } from "./lib/setup";
 // The getting-started modal used to open here on first run. It was a chooser in
 // front of a chooser: pick a path, land in Discover, pick a provider, then find
 // your way back to a chat. New users now start *in* the conversation with an
 // inline key prompt (see ChatWindow's empty state), which is the same decision
-// with four fewer steps. Onboarding.tsx is kept for reference until the flow has
-// been seen by real users.
+// with four fewer steps.
 import { IconPanelLeft, IconPanelRight } from "./components/icons";
 import { ClosingOverlay, Splash, ViewLoading } from "./components/Loading";
 import { useStore } from "./lib/store";
@@ -40,6 +41,15 @@ export default function App() {
     setConfigOpen,
   } = useStore();
   const [closing, setClosing] = useState(false);
+  // On a phone the side panels are drawers over the chat, not columns beside
+  // it; a scrim behind an open one closes it on tap.
+  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
 
   useEffect(() => {
     void init().then(async () => {
@@ -122,6 +132,15 @@ export default function App() {
     if ((globalThis as unknown as { __HS_WEB__?: boolean }).__HS_WEB__) return;
     void import("./lib/channels").then((m) => m.syncChannels(settings.channels));
   }, [ready, settings.channels]);
+
+  // The markdown renderer is a separate chunk so it can't delay first paint.
+  // Fetch it once the window is idle, before the first reply needs it.
+  useEffect(() => {
+    const load = () => void import("./components/MarkdownRenderer");
+    const idle = window.requestIdleCallback;
+    if (idle) idle(load);
+    else setTimeout(load, 1200);
+  }, []);
 
   // Answer the hang watchdog, and report a hang from the previous run.
   //
@@ -228,7 +247,11 @@ export default function App() {
   if (!ready) return <Splash status={bootStatus} />;
 
   return (
-    <div className={`app${sidebarOpen ? "" : " left-collapsed"}${configOpen ? "" : " right-collapsed"}`}>
+    <div
+      className={`app${sidebarOpen ? "" : " left-collapsed"}${configOpen ? "" : " right-collapsed"}${
+        isSimpleMode(settings) ? " simple" : ""
+      }`}
+    >
       {/* Kept mounted when collapsed so it can slide out instead of vanishing:
           unmounting removed 262px of layout in a single frame and threw the
           whole view sideways. CSS slides it under its own edge and then flips
@@ -263,8 +286,8 @@ export default function App() {
             {!configOpen && (
               <button
                 className="rail-reopen right"
-                title="Show settings panel"
-                aria-label="Show settings panel"
+                title="Chat settings"
+                aria-label="Show chat settings"
                 onClick={() => setConfigOpen(true)}
               >
                 <IconPanelRight size={16} />
@@ -274,6 +297,17 @@ export default function App() {
         );
       })()}
       </Suspense>
+      {narrow && (sidebarOpen || configOpen) && (
+        <div
+          className="panel-scrim"
+          aria-hidden="true"
+          onClick={() => {
+            if (sidebarOpen) setSidebarOpen(false);
+            if (configOpen) setConfigOpen(false);
+          }}
+        />
+      )}
+      <SetupDialog />
       <DialogHost />
       <ContextMenu />
       <Toaster />

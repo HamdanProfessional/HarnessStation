@@ -71,6 +71,7 @@ export const NAV: NavSection[] = [
       { slug: "guide/tools", label: "Tools" },
       { slug: "guide/secrets", label: "Secrets" },
       { slug: "guide/browser", label: "Browser control" },
+      { slug: "guide/live", label: "Live mode" },
       { slug: "guide/mcp", label: "MCP servers" },
       { slug: "guide/skills", label: "Skills" },
       { slug: "guide/media", label: "Images & media" },
@@ -102,6 +103,7 @@ export const NAV: NavSection[] = [
       { slug: "models/local-api", label: "Use it from other tools" },
       { slug: "models/local", label: "Running models locally" },
       { slug: "models/in-browser", label: "In-browser models" },
+      { slug: "models/lab", label: "The Lab" },
       { slug: "models/comparing", label: "Comparing & evaluating" },
     ],
   },
@@ -124,9 +126,6 @@ export const NAV: NavSection[] = [
     ],
   },
 ];
-
-/** Every slug the sidebar links to, in reading order. Drives prev/next. */
-export const NAV_ORDER: string[] = NAV.flatMap((s) => s.items.map((i) => i.slug));
 
 export function neighbours(slug: string): { prev?: NavItem; next?: NavItem } {
   const all = NAV.flatMap((s) => s.items);

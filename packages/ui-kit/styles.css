@@ -1,8 +1,10 @@
 :root {
-  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   font-size: 14px;
-  --radius: 12px;
-  --radius-sm: 8px;
+  font-feature-settings: "cv11", "ss01";
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-lg: 22px;
 
   /* Code surfaces. Dark in both themes — the syntax colors come from
      highlight.js's github-dark stylesheet, which cannot be swapped per theme
@@ -46,30 +48,32 @@
  */
 
 [data-theme="dark"] {
-  --bg: #0b0d13;
-  --bg-2: #14171f;
-  --bg-3: #1d212c;
-  --bg-glass: rgba(20, 23, 31, 0.72);
-  --text: #e8eaf2;
-  --text-dim: #8b91a3;
+  --bg: #0f1013;
+  --bg-2: #17181c;
+  --bg-3: #212227;
+  --bg-side: #131417;
+  --bg-glass: rgba(19, 20, 23, 0.86);
+  --text: #ececf1;
+  --text-dim: #9a9ca8;
   --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.13);
   --ok: #3fd68f;
   --warn: #e3b341;
   --danger: #ff5d55;
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-  --backdrop: rgba(4, 6, 12, 0.6);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
+  --backdrop: rgba(4, 5, 8, 0.6);
 }
 
 [data-theme="light"] {
-  --bg: #eef0f6;
+  --bg: #fbfbfc;
   --bg-2: #ffffff;
-  --bg-3: #e4e7ef;
-  --bg-glass: rgba(255, 255, 255, 0.78);
-  --text: #14172a;
-  --text-dim: #545b6e;
-  --border: rgba(20, 24, 40, 0.10);
-  --border-strong: rgba(20, 24, 40, 0.20);
+  --bg-3: #eff0f3;
+  --bg-side: #f4f5f7;
+  --bg-glass: rgba(255, 255, 255, 0.86);
+  --text: #16171d;
+  --text-dim: #5d606d;
+  --border: rgba(16, 18, 27, 0.08);
+  --border-strong: rgba(16, 18, 27, 0.16);
   --ok: #1a8f56;
   --warn: #946200;
   --danger: #c8291f;

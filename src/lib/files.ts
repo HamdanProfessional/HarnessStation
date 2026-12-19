@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 /**
  * Thin client over the app's filesystem commands, which are backed by the real
  * disk on desktop and by the OPFS workspace on web. In the web build that
- * workspace is the same tree the v86 Linux VM mounts at /mnt over 9p, so this is
- * how you actually see the VM's files, their content, and browse around.
+ * workspace is the same tree the file tools, Python and the terminal use, so
+ * this is how you actually see their files, their content, and browse around.
  *
  * All commands take { base, path }. `base` is a working directory on desktop and
  * cosmetic on web (a single sandboxed workspace); the FilesView passes base "".
@@ -29,9 +29,6 @@ export const fsMkdir = (path: string, base = "") =>
 
 export const fsRemove = (path: string, base = "") =>
   invoke("fs_remove", { base, path });
-
-export const fsExists = (path: string, base = "") =>
-  invoke<boolean>("fs_exists", { base, path });
 
 /** Join path segments with forward slashes, trimming empties (workspace-style). */
 export function joinPath(...parts: string[]): string {

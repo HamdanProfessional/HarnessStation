@@ -260,6 +260,69 @@ export const IconFolder = ({ size }: IconProps) =>
     size,
   );
 
+export const IconPaperclip = ({ size }: IconProps) =>
+  svg(<path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6L15.5 7" />, size);
+
+export const IconMic = ({ size }: IconProps) =>
+  svg(
+    <>
+      <rect x="9" y="2.5" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
+    </>,
+    size,
+  );
+
+export const IconArrowUp = ({ size }: IconProps) => svg(<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />, size);
+
+export const IconStop = ({ size }: IconProps) => svg(<rect x="6" y="6" width="12" height="12" rx="2.5" />, size);
+
+export const IconRefresh = ({ size }: IconProps) =>
+  svg(
+    <>
+      <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
+      <path d="M4 3v5h5M4 13a8 8 0 0 0 14.3 4.9L20 16" />
+      <path d="M20 21v-5h-5" />
+    </>,
+    size,
+  );
+
+export const IconKey = ({ size }: IconProps) =>
+  svg(
+    <>
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2" />
+    </>,
+    size,
+  );
+
+export const IconCpu = ({ size }: IconProps) =>
+  svg(
+    <>
+      <rect x="5" y="5" width="14" height="14" rx="2.5" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
+      <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" />
+    </>,
+    size,
+  );
+
+export const IconSparkle = ({ size }: IconProps) =>
+  svg(<path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7zM19 16c.3 1.6 1 2.4 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.1 2.2-.9 2.5-2.5z" />, size);
+
+export const IconCheck = ({ size }: IconProps) => svg(<path d="m5 12.5 4.5 4.5L19 7.5" />, size);
+
+export const IconFlask = ({ size }: IconProps) =>
+  svg(
+    <>
+      <path d="M9 3h6" />
+      <path d="M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3" />
+      <path d="M7.5 15h9" />
+    </>,
+    size,
+  );
+
+export const IconExternal = ({ size }: IconProps) =>
+  svg(<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />, size);
+
 /** App logo mark: rounded square with an H node-graph. */
 export const LogoMark = ({ size = 26 }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">

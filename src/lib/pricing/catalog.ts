@@ -12,7 +12,7 @@ import { canonicalModelKey } from "./key";
 import { blended, quantize } from "./money";
 import { fetchModelSources } from "./sources";
 import { freshnessScore, PRESETS, rank, specFitScore, type Scored, type Weights } from "./score";
-import type { GpuOffer, HostingOffer, PriceCatalog, PricedModel, SourceStatus } from "./types";
+import type { PriceCatalog, PricedModel, SourceStatus } from "./types";
 
 const DIR = ".harnessx/pricing";
 const FILE = `${DIR}/catalog.json`;
@@ -123,41 +123,6 @@ export interface RefreshResult {
   sources: SourceStatus[];
   /** Set by `refreshAll`: the rate European prices were converted at. */
   fx?: import("./fx").FxRate;
-}
-
-/**
- * Fetch every source, merge, and persist.
- *
- * Hosting and GPU offers are passed through from the previous catalog when the
- * caller does not supply fresh ones, so refreshing models alone never wipes the
- * hosting table.
- */
-export async function refreshCatalog(
-  opts: {
-    signal?: AbortSignal;
-    previous?: PriceCatalog | null;
-    hosting?: HostingOffer[];
-    gpu?: GpuOffer[];
-  } = {},
-): Promise<RefreshResult> {
-  const results = await fetchModelSources(opts.signal);
-  const models = mergeModels(results.map((r) => r.models));
-  const sources = results.map((r) => r.status);
-
-  // Every source failed — keep whatever we had rather than blanking the view.
-  if (models.length === 0 && opts.previous?.models.length) {
-    return { catalog: { ...opts.previous, sources }, sources };
-  }
-
-  const catalog: PriceCatalog = {
-    models,
-    hosting: opts.hosting ?? opts.previous?.hosting ?? [],
-    gpu: opts.gpu ?? opts.previous?.gpu ?? [],
-    fetchedAt: new Date().toISOString(),
-    sources,
-  };
-  await saveCatalog(catalog);
-  return { catalog, sources };
 }
 
 /**

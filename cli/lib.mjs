@@ -334,11 +334,15 @@ export function sseFrames(buffer) {
  * settings first turns one unhelpful error into a specific instruction.
  */
 export function diagnose({ settings, target, reachable }) {
-  if (!settings) {
-    return "No HarnessStation config found — run the desktop app once to create ~/.harnessx.";
-  }
-  if (!target.enabled && !target.explicit) {
-    return "The local API server is switched off. Turn it on in the app: Settings → Local API.";
+  // An explicit --port names the target, so neither the app's config file nor
+  // its enabled toggle governs it. Only the reachability check below applies.
+  if (!target.explicit) {
+    if (!settings) {
+      return "No HarnessStation config found — run the desktop app once to create ~/.harnessx.";
+    }
+    if (!target.enabled) {
+      return "The local API server is switched off. Turn it on in the app: Settings → Local API.";
+    }
   }
   if (!reachable) {
     return `Nothing is listening on 127.0.0.1:${target.port}. Is the desktop app running?`;

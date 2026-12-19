@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { BaseDirectory, exists, mkdir, remove, stat, writeFile } from "@tauri-apps/plugin-fs";
+import { BaseDirectory, exists, remove, stat } from "@tauri-apps/plugin-fs";
 import { fetch } from "@tauri-apps/plugin-http";
 import { downloadFile, extractZip } from "./local";
 import { isLinux } from "./platform";
@@ -163,17 +163,6 @@ export async function ensureWhisper(
       `speech model download incomplete (${Math.round(size / 1e6)} MB of ~${info.mb} MB) — check your connection and try again`,
     );
   }
-}
-
-/** Save WAV bytes and run whisper.cpp on them; returns the transcript. */
-export async function transcribeWav(
-  wav: Uint8Array,
-  model: SttModelId = DEFAULT_STT,
-  stt: SttOptions = {},
-): Promise<string> {
-  if (!(await exists(".harnessx/tmp", opts))) await mkdir(".harnessx/tmp", { ...opts, recursive: true });
-  await writeFile(".harnessx/tmp/dictation.wav", wav, opts);
-  return transcribePath("tmp/dictation.wav", model, stt);
 }
 
 /** Run whisper.cpp on a WAV already written to disk (path relative to ~/.harnessx). */

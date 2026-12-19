@@ -132,6 +132,45 @@ describe("tool loop", () => {
     expect(msgs()[3].content).toBe("final answer");
   });
 
+  it("plan mode offers only read-only tools and says so in the prompt", async () => {
+    useStore.setState({
+      chats: [
+        {
+          ...chat(),
+          planMode: true,
+          enabledTools: ["my_tool", "read_file", "write_file", "run_terminal"],
+        },
+      ],
+    });
+    respond(null);
+
+    await useStore.getState().sendMessage("plan it");
+
+    const sent = streamChat.mock.calls[0][0] as { tools: Tool[]; system: string };
+    const ids = sent.tools.map((t) => t.id);
+    expect(ids).toContain("read_file");
+    expect(ids).not.toContain("write_file");
+    expect(ids).not.toContain("run_terminal");
+    expect(ids).not.toContain("my_tool");
+    expect(sent.system).toContain("# Plan mode");
+  });
+
+  it("offers tools to the in-browser WebLLM provider too", async () => {
+    useStore.setState({
+      settings: {
+        ...useStore.getState().settings,
+        providers: [{ ...provider, id: "webllm", kind: "webllm", baseUrl: "" }],
+      },
+      chats: [{ ...chat(), providerId: "webllm", enabledTools: ["my_tool"] }],
+    });
+    respond(null);
+
+    await useStore.getState().sendMessage("use a tool if you need one");
+
+    const sent = streamChat.mock.calls[0][0] as { tools: Tool[] };
+    expect(sent.tools.map((t) => t.id)).toContain("my_tool");
+  });
+
   it("runs every call in a multi-call round", async () => {
     respond([call("c1", "my_tool"), call("c2", "my_tool")], null);
 

@@ -516,15 +516,6 @@ export async function stopSpeaking(): Promise<void> {
   releaseWaiters();
 }
 
-/** Installed Windows voice names (for the picker in Settings). */
-export async function listWindowsVoices(): Promise<string[]> {
-  try {
-    return await invoke<string[]>("speak_voices");
-  } catch {
-    return [];
-  }
-}
-
 /** Strip markdown/emoji noise so the voice reads naturally. */
 export function speakableText(md: string): string {
   return md

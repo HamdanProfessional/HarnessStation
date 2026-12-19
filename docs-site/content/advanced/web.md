@@ -25,8 +25,7 @@ for free.
   so there's no model to download; replies use local neural voices or the
   browser's speech synthesis.
 - **A sandboxed workspace** in the browser's private file system, a **coreutils
-  shell**, **Python** (via Pyodide), and even a **real Linux VM** booted in the
-  tab (v86) — all client-side.
+  shell**, and **Python** (via Pyodide) — all client-side.
 
 ## What needs the desktop app
 
@@ -57,5 +56,5 @@ CORS (OpenAI, Groq, OpenRouter, Gemini, …) are always called directly, and the
 
 ## Running it yourself
 
-The web build is static. For development, `npm run web:dev`; to build, `npm run
-web:build`. See the repository for details.
+The web build is static. For development, `npm run dev`; to build, `npm run
+web:build`. The desktop app is `npm run tauri dev`. See the repository for details.

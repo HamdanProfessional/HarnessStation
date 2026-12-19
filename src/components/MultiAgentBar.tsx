@@ -1,5 +1,7 @@
 import { useStore } from "../lib/store";
 import { ModelOptions } from "./ModelOptions";
+import { ModelPicker } from "./ModelPicker";
+import { isSimpleMode } from "../lib/setup";
 import type { Participant } from "../lib/types";
 import { IconChat, IconColumns, IconFlow, IconPlus, IconX } from "./icons";
 
@@ -55,6 +57,9 @@ export function MultiAgentBar() {
   const providers = settings.providers;
   const mode = chat.mode ?? "single";
   const participants = chat.participants ?? [];
+  // Simple mode hides the Battle/Collaborate switch — unless this chat is
+  // already in one of those modes, so there's always a way back to Single.
+  const showModes = !isSimpleMode(settings) || mode !== "single";
 
   const seed = (): Participant[] => {
     const p0 = providers.find((x) => x.id === chat.providerId) ?? providers[0];
@@ -109,29 +114,34 @@ export function MultiAgentBar() {
   return (
     <div className="multiagent-bar">
       <div className="ma-head">
-        {/* A tablist rather than a row of buttons: these select between three
-            views of the same chat, and a screen reader should say "2 of 3"
-            rather than announcing three unrelated controls. */}
-        <div className="seg ma-seg" role="tablist" aria-label="Conversation mode">
-          {MODES.map(({ id, label, Icon, note }) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={mode === id}
-              title={note}
-              className={`seg-btn ${mode === id ? "active" : ""}`}
-              onClick={() => setMode(id)}
-            >
-              <Icon size={13} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-        <span className="ma-note">{MODES.find((m) => m.id === mode)?.note}</span>
-        {mode !== "single" && (
-          <span className="ma-count">
-            {participants.length} model{participants.length === 1 ? "" : "s"}
-          </span>
+        {mode === "single" && <ModelPicker />}
+        {showModes && (
+          <>
+            {/* A tablist rather than a row of buttons: these select between three
+                views of the same chat, and a screen reader should say "2 of 3"
+                rather than announcing three unrelated controls. */}
+            <div className="seg ma-seg" role="tablist" aria-label="Conversation mode">
+              {MODES.map(({ id, label, Icon, note }) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={mode === id}
+                  title={note}
+                  className={`seg-btn ${mode === id ? "active" : ""}`}
+                  onClick={() => setMode(id)}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <span className="ma-note">{MODES.find((m) => m.id === mode)?.note}</span>
+            {mode !== "single" && (
+              <span className="ma-count">
+                {participants.length} model{participants.length === 1 ? "" : "s"}
+              </span>
+            )}
+          </>
         )}
       </div>
 

@@ -17,6 +17,8 @@
  * voice avatar at all.
  */
 
+import { isWeb } from "./web";
+
 export interface KokoroVoice {
   id: string;
   label: string;
@@ -74,7 +76,8 @@ export function loadKokoro(onProgress?: LoadProgress): Promise<TTS> {
   if (loading) return loading;
 
   loading = (async () => {
-    const { KokoroTTS } = await import("kokoro-js");
+    const { KokoroTTS, env } = await import("kokoro-js");
+    if (!isWeb()) useBundledOnnxRuntime(env);
     const tts = (await KokoroTTS.from_pretrained(MODEL_ID, {
       dtype: DTYPE,
       // WebGPU where the webview offers it, WASM everywhere else. WASM is the
@@ -99,6 +102,29 @@ export function loadKokoro(onProgress?: LoadProgress): Promise<TTS> {
     loading = null;
   });
   return loading;
+}
+
+/**
+ * Run ONNX Runtime from the copy bundled with the app, not from a CDN.
+ *
+ * transformers.js sets `wasmPaths` to a cdn.jsdelivr.net prefix when nothing
+ * else has. With a prefix set, ONNX Runtime skips the loader bundled into the
+ * app and `import()`s one from that host — which the desktop CSP's script-src
+ * blocks, and which would make an offline voice depend on the network. Unset,
+ * it uses its bundled loader plus the .wasm Vite emits beside it, so the two
+ * always match versions. Must run before the first model load; that's when
+ * ONNX Runtime reads the setting.
+ *
+ * Desktop only. The web build has no CSP and is online by definition, and the
+ * CDN spares the web host 21 MB per first-time voice user.
+ *
+ * In `desktop:dev` the .wasm is only reachable because vite.config.ts keeps
+ * onnxruntime-web out of dependency pre-bundling.
+ */
+function useBundledOnnxRuntime(env: object): void {
+  // kokoro-js types the setter as never-unset; at runtime it writes straight
+  // through to transformers.js's env.backends.onnx.wasm.wasmPaths.
+  (env as { wasmPaths?: unknown }).wasmPaths = undefined;
 }
 
 async function webgpuAvailable(): Promise<boolean> {
@@ -146,13 +172,3 @@ export async function kokoroSynthesize(
   return URL.createObjectURL(audio.toBlob());
 }
 
-/**
- * Kokoro is English-only in this build.
- *
- * Handing it another script produces confident nonsense rather than an error, so
- * the caller has to check before routing — silence would be better than a voice
- * reading Urdu as if it were English.
- */
-export function kokoroSupports(lang: string): boolean {
-  return !lang || lang === "en";
-}

@@ -122,8 +122,8 @@ These are release-gating. None are optional.
 - [x] **Terms of use** — drafted (`TERMS.md`): as-is/no-warranty, acceptable use,
   UGC license for the community library, trial-key demos, the mesh plaintext caveat,
   you-own-your-provider-costs.
-- [x] **Third-party attribution** — drafted (`THIRD_PARTY.md`): Tauri, React, v86
-  (BSD), Transformers.js/Kokoro/Whisper, WebLLM, llama.cpp, Pyodide, the Rust
+- [x] **Third-party attribution** — drafted (`THIRD_PARTY.md`): Tauri, React,
+  Transformers.js/Kokoro/Whisper, WebLLM, llama.cpp, Pyodide, the Rust
   crates, Express/Paramiko — with the caveat to verify each against the chosen
   license.
 - [x] **Security policy** — drafted (`SECURITY.md`): reporting, trust boundaries,
@@ -183,8 +183,8 @@ These are release-gating. None are optional.
   default."* Lead with **privacy + bring-your-own-model**, not "another chat app."
 - [ ] Launch posts, in likely order of fit:
   - **r/LocalLLaMA**, **r/selfhosted** (the core audience — local models, privacy).
-  - **Hacker News** "Show HN" (lead with the v86 Linux-in-a-tab + the shim
-    architecture — it's the most technically interesting hook).
+  - **Hacker News** "Show HN" (lead with a model running on WebGPU in a tab,
+    sharing a real workspace with the agent, plus the shim architecture).
   - **Product Hunt** (needs the polished landing page + GIF first).
   - X/Twitter + the YouTube course as an ongoing content engine.
 - [ ] Prepare for the top FAQ: "is it free?", "do you see my keys/data?" (no), "Mac?"

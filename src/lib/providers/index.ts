@@ -665,6 +665,23 @@ export async function chatOnce(
 }
 
 /** List models from an OpenAI-compatible endpoint (GET /models). */
+/**
+ * Check a provider's key by asking for its model list: the one call every
+ * service supports, and it's free. Resolves to the model ids; throws
+ * `HTTP <status>` on a rejected key. Anthropic authenticates with `x-api-key`
+ * rather than a bearer token, so it can't go through listModels.
+ */
+export async function verifyProvider(provider: Provider): Promise<string[]> {
+  if (provider.kind !== "anthropic") return listModels(provider);
+  const base = provider.baseUrl.replace(/\/+$/, "");
+  const res = await llmFetch(`${base}/v1/models`, {
+    headers: { "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  return (json.data ?? []).map((m: { id: string }) => m.id);
+}
+
 export async function listModels(provider: Provider): Promise<string[]> {
   const base = provider.baseUrl.replace(/\/+$/, "");
   const headers: Record<string, string> = {};

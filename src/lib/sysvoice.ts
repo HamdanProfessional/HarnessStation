@@ -49,12 +49,6 @@ export async function listSystemVoices(refresh = false): Promise<SysVoice[]> {
   return cached;
 }
 
-/** Languages we have at least one installed voice for. */
-export async function installedVoiceLanguages(): Promise<Set<string>> {
-  const voices = await listSystemVoices();
-  return new Set(voices.map((v) => v.lang.split("-")[0]).filter(Boolean));
-}
-
 /**
  * Guess the language of a string from the script it's written in. Only needs to be
  * right about "can the current voice read this", so script-level accuracy is enough.

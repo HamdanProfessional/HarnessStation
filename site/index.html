@@ -86,17 +86,17 @@
   <span class="eyebrow" data-reveal>One app, two places</span>
   <h2 data-reveal>Nothing to install, if you don't want to</h2>
   <p class="sub" data-reveal>The desktop app and the web app are the same React tree — not a cut-down
-    demo. Open a tab and you get a working agent workstation in seconds, with a real Linux kernel,
-    real CPython and a persistent filesystem running inside the page. Nothing is uploaded; it all
+    demo. Open a tab and you get a working agent workstation in seconds, with small models running
+    on WebGPU, real CPython and a persistent filesystem inside the page. Nothing is uploaded; it all
     executes in your own browser.</p>
   <div class="grid3">
-    <div class="card" style="--ic:#22d3ee" data-reveal><h3>Real Linux, client-side</h3><p>A Linux kernel boots in WebAssembly (v86) and shares a workspace with the model's file tools. No server, no container, no install.</p></div>
+    <div class="card" style="--ic:#22d3ee" data-reveal><h3>Models on your GPU</h3><p>Small quantised models run in the tab through WebLLM and WebGPU. One download, then no server, no key and no install.</p></div>
     <div class="card" style="--ic:#6d7cff" data-reveal><h3>Real Python</h3><p>CPython via Pyodide, so the model can actually run the code it writes — in the tab, on your machine.</p></div>
     <div class="card" style="--ic:#3fb984" data-reveal><h3>A filesystem that persists</h3><p>Files live in the Origin Private File System, sandboxed so a path can't escape into the app's own data. Close the tab and come back to it.</p></div>
   </div>
   <p style="margin-top:28px" data-reveal>
     <a class="btn primary" href="https://hsapp.retris.io">Open the web app →</a>
-    <span class="note" style="margin-left:12px">Desktop adds local models, stdio MCP and the device mesh.</span>
+    <span class="note" style="margin-left:12px">Desktop adds larger local models, stdio MCP and the device mesh.</span>
   </p>
 </div></section>
 
@@ -107,7 +107,7 @@
   <div class="grid3">
     <div class="card demo" data-reveal><span class="tag">First look</span><h3>It's a harness</h3><p>You bring the model; the app brings tools, files, knowledge, voice and a browser. Private by default.</p></div>
     <div class="card demo" data-reveal><span class="tag">The “aha”</span><h3>Give it a tool</h3><p>Switch on Files, ask it to read your README, and watch the call → read → respond loop in an inspectable card. That's the moment a chat becomes an agent.</p></div>
-    <div class="card demo" data-reveal><span class="tag">The showstopper</span><h3>Linux in a browser tab</h3><p>A real Linux kernel boots client-side via WebAssembly, sharing a filesystem with the model's tools. No server, no install.</p></div>
+    <div class="card demo" data-reveal><span class="tag">No install</span><h3>A model on your GPU, in a tab</h3><p>WebLLM runs a small quantised model on WebGPU, shares a filesystem with the file tools, and keeps the weights in the browser cache. No server, no key, no install.</p></div>
   </div>
 </div></section>
 

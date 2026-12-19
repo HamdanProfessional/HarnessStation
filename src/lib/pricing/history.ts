@@ -173,11 +173,6 @@ export function changesSince(
   return opts.limit ? out.slice(0, opts.limit) : out;
 }
 
-/** Series for one entity, for a sparkline. */
-export function seriesFor(history: PriceHistory, id: string): Point[] {
-  return history.series[id] ?? [];
-}
-
 /** How many days of observation this history represents. */
 export function historyDays(history: PriceHistory): number {
   if (!history.startedAt) return 0;

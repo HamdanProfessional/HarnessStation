@@ -1,16 +1,6 @@
 import type { Message } from "./types";
 
 /**
- * A rough token estimate. Real tokenisation is model-specific and only known
- * after a request, but ~4 characters per token is a good enough approximation
- * for showing how much context an item costs and how much deleting it frees —
- * the "reduces context tokens" feedback, not billing.
- */
-export function estimateTokens(text: string): number {
-  return Math.ceil((text?.length ?? 0) / 4);
-}
-
-/**
  * Estimated tokens a set of messages contributes to the model's context.
  *
  * Counts only what's actually sent to the model on later turns — message

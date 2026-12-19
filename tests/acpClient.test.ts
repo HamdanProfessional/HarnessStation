@@ -251,6 +251,10 @@ describe("acpConnect against a real fake agent", () => {
       bridge,
     );
     const p = session.prompt("permhang");
+    // dispose() rejects the in-flight turn (it never finishes after cancel);
+    // mark that rejection handled so the suite isn't failed by an unobserved
+    // promise.
+    p.catch(() => {});
     // Let the permission request land and the dialog open.
     await new Promise((r) => setTimeout(r, 800));
     live.writes.length = 0; // clear, so we can assert just the cancel messages

@@ -122,6 +122,17 @@ export async function writeFile(
   await w.close();
 }
 
+/**
+ * Browser `rename`. OPFS has no atomic move that works across all engines yet,
+ * so this is copy-then-delete: the same effect for the app's write-temp-then-
+ * rename durability path, best-effort rather than atomic.
+ */
+export async function rename(oldPath: string, newPath: string, _opts?: FsOptions): Promise<void> {
+  const data = await readFile(oldPath);
+  await writeFile(newPath, data);
+  await remove(oldPath);
+}
+
 export interface DirEntry {
   name: string;
   isFile: boolean;

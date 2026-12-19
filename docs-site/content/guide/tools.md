@@ -32,8 +32,9 @@ gives away far more than pointing it at one project.
 
 | Group | What it does |
 | --- | --- |
-| **Files** | Read, write, list, search within the working directory |
+| **Files** | Read, write, patch, list, search within the working directory |
 | **Terminal** | Run shell commands there |
+| **Planning** | Maintain a visible task list; plan mode keeps the turn read-only |
 | **Web** | Fetch a page or search |
 | **[Browser](browser)** | Drive a real browser — click, read, navigate |
 | **[Media](media)** | Generate images, audio, video, 3D |
@@ -43,6 +44,33 @@ gives away far more than pointing it at one project.
 | **[Workflows](workflows)** | Run a saved multi-step sequence |
 | **UI** | Show the user something — a table, a chart, a form |
 | **Swarm** | Coordinate several agents on one job |
+
+## Plan mode
+
+The tools panel has a **Plan mode** switch. While it is on:
+
+- the model is offered only read-only tools — files can be read and searched,
+  the web can be fetched, and MCP discovery still works, but writes, terminal
+  commands and mutating calls are removed from the request entirely
+- the system prompt tells it to investigate and end with an ordered plan
+
+It is a whitelist, not a suggestion: a tool the model cannot see is a tool it
+cannot call. Turn it off to execute the plan.
+
+## The task list
+
+The model can call **todo_write** to maintain a checklist above the transcript.
+Each item has one of `pending`, `in_progress`, `done` or `cancelled`, and the
+panel shows progress. This is the model's own plan for a long turn — it is not a
+user todo app, and clearing it does not affect the conversation.
+
+## Multi-file patches
+
+**apply_patch** takes a list of `{path, old_text, new_text}` changes and applies
+them all-or-nothing. Every file is read and every snippet is checked exactly
+once before anything is written; one missing or ambiguous snippet means no file
+is touched and the model gets the full error list. Use it for edits that span
+files; use `edit_file` for one change.
 
 ## Auto-enabling
 
