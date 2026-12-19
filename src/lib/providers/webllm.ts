@@ -23,6 +23,10 @@ export interface WebLlmModel {
   size: string; // rough download size, shown before committing to it
 }
 export const WEBLLM_MODELS: WebLlmModel[] = [
+  // The first-run default: small enough to download on a whim, and flagged
+  // low-resource by WebLLM. Tool calling is limited on a model this size; the
+  // 1B entry below is the better agent once the user wants one.
+  { id: "SmolLM2-360M-Instruct-q4f16_1-MLC", label: "SmolLM2 360M", size: "~0.3 GB" },
   { id: "Llama-3.2-1B-Instruct-q4f16_1-MLC", label: "Llama 3.2 1B", size: "~0.9 GB" },
   { id: "Llama-3.2-3B-Instruct-q4f16_1-MLC", label: "Llama 3.2 3B", size: "~2.0 GB" },
   { id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", label: "Qwen2.5 1.5B", size: "~1.1 GB" },

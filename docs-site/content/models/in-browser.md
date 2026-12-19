@@ -33,9 +33,10 @@ Open **Settings › Providers** and find **"Run a model with WebGPU"**:
 
 ## The models
 
-A curated set of small, quantized models known to run in a browser — Llama 3.2
-(1B / 3B), Qwen2.5 (1.5B / 3B), Phi-3.5-mini, Gemma 2 2B, SmolLM2. Sizes range
-from roughly 0.9 GB to 2.2 GB.
+A curated set of small, quantized models known to run in a browser — SmolLM2
+(360M / 1.7B), Llama 3.2 (1B / 3B), Qwen2.5 (1.5B / 3B), Phi-3.5-mini and Gemma
+2 2B. Sizes range from roughly 0.3 GB to 2.2 GB; the 360M default is the quick
+trial, while the 1B and larger models are better at tool calls.
 
 ## Good to know
 

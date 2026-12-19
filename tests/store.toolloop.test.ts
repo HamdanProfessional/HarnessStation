@@ -155,6 +155,22 @@ describe("tool loop", () => {
     expect(sent.system).toContain("# Plan mode");
   });
 
+  it("offers tools to the in-browser WebLLM provider too", async () => {
+    useStore.setState({
+      settings: {
+        ...useStore.getState().settings,
+        providers: [{ ...provider, id: "webllm", kind: "webllm", baseUrl: "" }],
+      },
+      chats: [{ ...chat(), providerId: "webllm", enabledTools: ["my_tool"] }],
+    });
+    respond(null);
+
+    await useStore.getState().sendMessage("use a tool if you need one");
+
+    const sent = streamChat.mock.calls[0][0] as { tools: Tool[] };
+    expect(sent.tools.map((t) => t.id)).toContain("my_tool");
+  });
+
   it("runs every call in a multi-call round", async () => {
     respond([call("c1", "my_tool"), call("c2", "my_tool")], null);
 

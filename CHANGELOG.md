@@ -122,6 +122,12 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   is the smallest entry, so the first-run local path is ~150 MB, not ~700 MB.
 
 ### Changed
+- **New chats start with every tool off**, as the README and the Tools page
+  already said ("every tool is off until you enable it"). They used to start
+  with all the built-in tools on, a terminal pointed at the home folder
+  included. Turn tools on per chat in the chat settings. Once you've granted
+  tool access, a model can also find and ask for one itself (`find_tools`,
+  `enable_tool`).
 - **First run asks "how do you want to run your AI?" in plain words.** The
   empty chat now offers cards instead of a bare API-key field: a free AI that
   runs in the browser (WebGPU, one download), Google Gemini's free tier with
@@ -202,6 +208,12 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   documented in cloud.ts, scheduled, not forgotten.
 
 ### Added
+- **The in-browser model is now an agent, and starts at ~0.3 GB.** WebLLM was
+  excluded by the tool resolver even though its transport supports OpenAI-shaped
+  tool calls; it now gets the same tools as an OpenAI-compatible provider, with
+  the existing plain-chat fallback for tiny models. First run uses SmolLM2 360M
+  instead of Llama 3.2 1B, so trying the app no longer begins with a 0.9 GB
+  download.
 - **Opencode-style planning and patching.**
   - **Plan mode** is a per-chat switch in the tools panel. It filters the tool
     set to a read-only whitelist and adds an explicit plan prompt, so the model

@@ -371,7 +371,7 @@ export function ConfigPanel() {
         </small>
       </div>
 
-      {provider?.kind === "openai-compatible" &&
+      {(provider?.kind === "openai-compatible" || provider?.kind === "webllm") &&
         (() => {
           const tools = allTools();
           const enabled = new Set(chat.enabledTools ?? []);

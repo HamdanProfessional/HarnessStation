@@ -96,9 +96,11 @@ function newChatObj(settings: Settings, current?: Chat): Chat {
     // slider in the config panel takes over the moment the user picks a number.
     temperature: SERVER_DEFAULT_TEMPERATURE,
     maxTokens: 0,
-    // Every built-in tool on by default — a new chat can act right away. Turn any
-    // off per-chat in the config panel.
-    enabledTools: BUILTIN_TOOLS.map((t) => t.id),
+    // Tools are off on a new chat, matching the promise on the Tools page and in
+    // the README. The model can still discover and ask for one (`find_tools` /
+    // `enable_tool`) once the user has granted tool access; a chat that starts
+    // with a terminal pointed at the home directory is not a safe default.
+    enabledTools: [],
     messages: [],
   };
 }
@@ -1362,8 +1364,12 @@ async function runCompletion(set: Set, get: Get): Promise<void> {
   // should be callable on the very next step rather than the next message.
   const resolveTools = () => {
     const cur = get().chats.find((c) => c.id === chat.id) ?? chat;
+    // WebLLM runs the same OpenAI-shaped tool protocol in the tab. It used to
+    // be excluded here, which made the flagship no-install model a plain chat
+    // while the UI said it was an agent.
+    const supportsTools = provider.kind === "openai-compatible" || provider.kind === "webllm";
     const tools =
-      provider.kind === "openai-compatible" && cur.enabledTools?.length
+      supportsTools && cur.enabledTools?.length
         ? get().allTools().filter((t) => cur.enabledTools!.includes(t.id))
         : [];
     // Plan mode is a whitelist, not a suggestion: the model never sees a

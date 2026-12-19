@@ -2,8 +2,9 @@
 
 **Your AI chat. Your machine. Your keys.**
 
-Local-first. No account. No telemetry. Your keys stay in your OS keychain. Your
-chats never leave your machine.
+Local-first. No account. No telemetry. On desktop your keys stay in the OS
+keychain; in a browser they stay in that browser's storage. Your chats never
+leave your machine.
 
 A serious AI chat app for people who'd rather their conversations weren't on
 someone else's server. You bring the model — a local one through Ollama or
@@ -24,7 +25,7 @@ Built with Tauri v2, React 19 and TypeScript, with a Rust backend.
 No technical knowledge needed. Open the app and it asks one question — how do
 you want to run your AI?
 
-- **Free, in your browser.** A small model downloads once (about 0.9 GB), then
+- **Free, in your browser.** A small model downloads once (about 0.3 GB), then
   runs on your graphics card and works offline. Nothing leaves the tab. Needs
   Chrome or Edge.
 - **Google Gemini, free.** Three steps on screen: open Google AI Studio, click
