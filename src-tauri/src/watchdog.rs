@@ -101,6 +101,44 @@ pub fn take_hang_report(app: tauri::AppHandle) -> Option<String> {
     Some(body)
 }
 
+/// What one tick of the watch loop should do.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    /// The whole process was frozen (suspend, a paused VM), not just the
+    /// frontend: start the clock again from now.
+    ClockJumped,
+    /// Ask the frontend for its next answer.
+    Ping,
+    /// No answer for this many milliseconds.
+    Hung(u64),
+}
+
+/// The loop's decision for one tick, kept free of the clock and the app so it
+/// can be tested.
+fn judge(now: u64, started: u64, last_pong: u64, tick_gap: u64) -> Verdict {
+    if tick_gap > SLEEP_GAP.as_millis() as u64 {
+        return Verdict::ClockJumped;
+    }
+    // Keep pinging through the grace period, just don't judge yet. It used to
+    // skip the ping too, so nothing could answer, and the first check after
+    // the grace period read the whole minute as silence: every launch "hung"
+    // at the one-minute mark, and a release build restarted itself.
+    if now.saturating_sub(started) < GRACE.as_millis() as u64 {
+        return Verdict::Ping;
+    }
+    // Judge before pinging, not after. `emit` reaches the webview, and against
+    // a wedged one it can itself take a long time to return — so pinging first
+    // folded that delay into every detection. Measured against a deliberately
+    // blocked UI, this ordering was the difference between noticing at ~62s
+    // and noticing at the 30s the threshold actually asks for.
+    let silent = now.saturating_sub(last_pong);
+    if silent < HANG_AFTER.as_millis() as u64 {
+        Verdict::Ping
+    } else {
+        Verdict::Hung(silent)
+    }
+}
+
 /// Start watching. Call once, from `setup`.
 pub fn start(app: tauri::AppHandle) {
     LAST_PONG.store(now_ms(), Ordering::Relaxed);
@@ -117,31 +155,18 @@ pub fn start(app: tauri::AppHandle) {
             let tick_gap = now.saturating_sub(last_tick);
             last_tick = now;
 
-            // The whole process was frozen, not just the frontend. Treat the
-            // frontend as fine and start the clock again from here.
-            if tick_gap > SLEEP_GAP.as_millis() as u64 {
-                eprintln!("[watchdog] {tick_gap}ms gap between ticks — clock jumped, not a hang");
-                LAST_PONG.store(now, Ordering::Relaxed);
-                continue;
-            }
-
-            if now.saturating_sub(started) < GRACE.as_millis() as u64 {
-                continue;
-            }
-
-            // Judge before pinging, not after. `emit` reaches the webview, and
-            // against a wedged one it can itself take a long time to return —
-            // so pinging first folded that delay into every detection. Measured
-            // against a deliberately blocked UI, this ordering was the
-            // difference between noticing at ~62s and noticing at the 30s the
-            // threshold actually asks for.
-            let silent = now.saturating_sub(LAST_PONG.load(Ordering::Relaxed));
-
-            if silent < HANG_AFTER.as_millis() as u64 {
-                // Healthy: ask again for the next round.
-                let _ = app.emit("watchdog-ping", ());
-                continue;
-            }
+            let silent = match judge(now, started, LAST_PONG.load(Ordering::Relaxed), tick_gap) {
+                Verdict::ClockJumped => {
+                    eprintln!("[watchdog] {tick_gap}ms gap between ticks — clock jumped, not a hang");
+                    LAST_PONG.store(now, Ordering::Relaxed);
+                    continue;
+                }
+                Verdict::Ping => {
+                    let _ = app.emit("watchdog-ping", ());
+                    continue;
+                }
+                Verdict::Hung(silent) => silent,
+            };
 
             if RESTARTING.swap(true, Ordering::SeqCst) {
                 continue;
@@ -176,4 +201,60 @@ pub fn start(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TICK: u64 = PING_EVERY.as_millis() as u64;
+
+    /// Runs the loop's decisions for `secs`, with a frontend that answers each
+    /// ping at once until `answers_until` (ms after start). Returns the first
+    /// hang, as (ms after start, silent ms).
+    fn run(secs: u64, answers_until: u64) -> Option<(u64, u64)> {
+        let started = 1_000_000;
+        let mut last_pong = started + 200; // the frontend's pong on boot
+        let mut now = started;
+        while now < started + secs * 1000 {
+            now += TICK;
+            match judge(now, started, last_pong, TICK) {
+                Verdict::Ping if now - started < answers_until => last_pong = now,
+                Verdict::Ping | Verdict::ClockJumped => {}
+                Verdict::Hung(silent) => return Some((now - started, silent)),
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_responsive_frontend_is_never_called_hung() {
+        // It was, at the one-minute mark, every launch.
+        assert_eq!(run(300, u64::MAX), None);
+    }
+
+    #[test]
+    fn pings_go_out_during_the_grace_period() {
+        assert_eq!(judge(1_000_000 + TICK, 1_000_000, 1_000_000, TICK), Verdict::Ping);
+    }
+
+    #[test]
+    fn a_frontend_that_stops_answering_is_caught_about_30s_later() {
+        // Its last answer is to the ping at 85s; 30s of silence after that.
+        let (at, silent) = run(300, 90_000).expect("a hang");
+        assert!(silent >= HANG_AFTER.as_millis() as u64);
+        assert!((115_000..=120_000).contains(&at), "caught at {at}ms");
+    }
+
+    #[test]
+    fn a_frontend_stuck_from_boot_is_caught_when_the_grace_period_ends() {
+        let (at, _) = run(300, 0).expect("a hang");
+        assert!(at <= GRACE.as_millis() as u64 + TICK, "caught at {at}ms");
+    }
+
+    #[test]
+    fn a_suspended_machine_is_not_a_hang() {
+        let gap = SLEEP_GAP.as_millis() as u64 + 1;
+        assert_eq!(judge(5_000_000, 0, 0, gap), Verdict::ClockJumped);
+    }
 }

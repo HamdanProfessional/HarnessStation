@@ -166,6 +166,12 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
   the device mesh.
 
 ### Fixed
+- **The hang watchdog no longer reports a hang one minute after every launch.**
+  It skipped its pings during the first minute's grace period, so nothing could
+  answer them. The first check after that read the whole minute as silence. A
+  release build then restarted itself with "stopped responding" for no reason,
+  and a dev build logged a 60-second hang. Pings now go out during the grace
+  period, and only the judging waits. Unit tests cover the loop's decisions.
 - **The browser build no longer says keys are in the OS keychain.** My Models
   told web users their key was "stored in the OS keychain"; in a browser it
   is in the site's local storage. Setup and My Models now say the key is saved
