@@ -126,7 +126,8 @@ export type View =
   | "browser"
   | "claudecode"
   | "acp"
-  | "files";
+  | "files"
+  | "live";
 
 /** What `deleteItem` removes: a whole message, its text, its reasoning, or one tool call. */
 export type DeletePart = "message" | "content" | "reasoning" | { toolCallId: string };

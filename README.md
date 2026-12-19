@@ -41,10 +41,10 @@ You can start typing first: pressing Send opens the same choices and sends your
 message as soon as you're connected. The menu at the top of every chat switches
 models.
 
-New installs start in **Simple mode** — chat, voice and your models, nothing
-else. Agents, workflows, MCP, model comparison, evals, the trace view and token
-counts are one click away under **Show all features** in the sidebar. Updating
-from an earlier version keeps the layout you had.
+New installs start in **Simple mode** — chat, voice, your models and Live
+mode, nothing else. Agents, workflows, MCP, model comparison, evals, the trace
+view and token counts are one click away under **Show all features** in the
+sidebar. Updating from an earlier version keeps the layout you had.
 
 ## What it does
 
@@ -72,6 +72,15 @@ quality matters most. Optional 3D VRM or MMD avatar.
 **Browser control** — a real browser embedded in the conversation that the model
 can read and click, or an extension that drives the Chrome you already use, with
 the sessions you're already signed into.
+
+**Live mode**: say what you want and watch it happen. A model watches the
+screen as it changes and clicks, types and scrolls while you talk. It can work
+in a practice shop, the built-in browser, your Chrome, or a Windows app. It
+skips the screenshot loop: the screen reaches the model as a short text list of
+controls, then only what changed, about 70 tokens a step instead of a
+1,000-plus-token picture. Use a realtime voice model (OpenAI, Gemini) or type to
+any chat model, including a local one. Touch the mouse to take over. It asks
+before anything that pays, sends or deletes, and Escape twice stops it.
 
 **Automation** — save a role as an agent, chain steps into a workflow, run either
 on a schedule, or put several agents on one job at once.
@@ -186,7 +195,9 @@ key is saved in this browser only.
 Worth stating plainly, because "AI app" usually implies otherwise.
 
 Your prompts, files and documents go to the model provider **you** chose, and
-nowhere else. With a local model they don't leave at all. There is no account, no
+nowhere else. With a local model they don't leave at all. While Live mode is
+on, the text of the controls on screen (never password fields) goes to that
+same provider too. There is no account, no
 telemetry, and no server holding your conversations.
 
 The one exception is public benchmark data, fetched through the gateway in

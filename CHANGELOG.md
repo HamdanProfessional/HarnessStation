@@ -4,6 +4,45 @@ All notable changes are recorded here. Versions follow [semantic versioning](htt
 
 ## [Unreleased]
 
+### Added
+- **Live mode** (Automation › Live): a model that watches the screen as it
+  changes and acts while you talk, instead of the screenshot → send → wait →
+  click loop. The screen reaches the model as a short list of named controls
+  (`[e12] button "Add to basket"`) once, then only what changed. Each action
+  waits for the page to settle, spinners included, not a fixed sleep. Its
+  result is the change it caused: about 70 tokens a step on the practice shop,
+  against about 1,100–1,400 for one screenshot.
+  - **Where it works:**
+    - a built-in practice shop (also in the web version)
+    - the in-app browser
+    - your own Chrome or Edge, through the bridge extension
+    - Windows apps, read through UI Automation by a PowerShell helper (no Rust
+      changes)
+  - **Models:**
+    - OpenAI Realtime and Gemini Live keep one open voice connection, and you
+      can talk over them.
+    - Any chat model, local ones included, works typed. It still sends the
+      screen as text and only the changes.
+  - **You stay in charge:**
+    - Touching the mouse or keyboard pauses it.
+    - New words cut in mid-task.
+    - Paying, sending, posting, deleting and form submits wait for a yes.
+    - Password fields and file pickers are off limits.
+    - Escape twice stops it, and it stops by itself after five idle minutes.
+  - Usage counts toward spend caps, and the first cloud session explains what
+    is sent.
+  - It's in the sidebar in Simple mode too.
+  - Docs: `docs-site/content/guide/live.md`.
+  - Opt-in tests run the observer and an end-to-end session in real Chrome
+    (`LIVE_BROWSER=1`). `LIVE_BENCH=1` also prints the cost of each step next
+    to a screenshot. `LIVE_NET=1` signs in to OpenAI Realtime and Gemini Live
+    with a fake key and checks that the user sees a plain "didn't accept that
+    key" message. `tests/live.csp.browser.test.ts` recreates the desktop app's
+    script policy, which hashes Tauri's own scripts and so blocks inline
+    scripts and `blob:` modules. The practice shop starts through the frame's
+    own `Function`, and the mic worklet is a file
+    (`public/live-mic-worklet.js`), so both work under that policy.
+
 ### Security
 - **SVG code blocks can no longer execute.** A ```svg fence was injected into
   the DOM raw, and SVG carries `<script>`, event attributes and

@@ -24,13 +24,14 @@ export const ESSENTIALS_PROFILE_ID = "essentials";
  * Views hidden on a fresh install.
  *
  * A first-run sidebar with fourteen destinations reads as "I don't know what
- * this is for". Three reads as confidence. Everything here still exists, still
+ * this is for". Four reads as confidence. Everything here still exists, still
  * works and is one click away — the profile only controls what a *new* user is
  * shown before they've asked for more.
  *
- * What survives: Discover (how you connect a model), My Models, and Tools —
- * the minimum that makes the pitch true. Chat and Settings are not views and
- * are always present.
+ * What survives: Discover (how you connect a model), My Models, Live (a model
+ * that works the screen with you, by voice or typing) and Tools — the minimum
+ * that makes the pitch true. Chat and Settings are not views and are always
+ * present.
  *
  * Ids are checked against the view registry by a test, so a rename can't turn
  * one of these into a silent no-op.

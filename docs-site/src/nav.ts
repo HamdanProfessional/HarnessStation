@@ -71,6 +71,7 @@ export const NAV: NavSection[] = [
       { slug: "guide/tools", label: "Tools" },
       { slug: "guide/secrets", label: "Secrets" },
       { slug: "guide/browser", label: "Browser control" },
+      { slug: "guide/live", label: "Live mode" },
       { slug: "guide/mcp", label: "MCP servers" },
       { slug: "guide/skills", label: "Skills" },
       { slug: "guide/media", label: "Images & media" },

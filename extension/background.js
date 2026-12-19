@@ -326,6 +326,96 @@ const ACTIONS = {
   },
 };
 
+// ---------------------------------------------------------------- Live mode
+// Live mode watches the tab instead of photographing it: live-observer.js is
+// injected once per page and keeps a list of what changed, which the app drains
+// several times a second. It follows whichever tab you're looking at.
+
+const LIVE_METHODS = new Set(["snapshot", "drain", "act", "highlight", "text", "stop"]);
+let liveGen = 0;
+const liveTabs = new Set();
+
+async function liveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) throw new Error("no open tab");
+  if (!/^(https?|file):/i.test(tab.url || "")) {
+    throw new Error(
+      "Live mode can't read this tab — browsers keep extensions out of pages like chrome:// and the web store. Switch to an ordinary web page.",
+    );
+  }
+  return tab;
+}
+
+/** Runs in the page. Says whether the observer is there, and calls it if so. */
+function livePageCall(method, args) {
+  const live = window.__hsLive;
+  if (!live || live.v !== 1) return { install: true };
+  return { value: live[method].apply(null, args) };
+}
+
+async function liveCall(tabId, method, args) {
+  let r = await inPage(tabId, livePageCall, [method, args]);
+  if (r && r.install) {
+    if (method === "stop") return null;
+    // A fresh ref range per page, so a ref from the last page can't hit an
+    // element on this one.
+    await inPage(tabId, (base) => {
+      window.__hsLiveBase = base;
+    }, [++liveGen * 1000]);
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["live-observer.js"] });
+    liveTabs.add(tabId);
+    r = await inPage(tabId, livePageCall, [method, args]);
+  }
+  return r ? r.value ?? null : null;
+}
+
+async function shrinkShot(dataUrl, maxWidth) {
+  try {
+    const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    if (bitmap.width <= maxWidth) return dataUrl;
+    const scale = maxWidth / bitmap.width;
+    const canvas = new OffscreenCanvas(maxWidth, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.6 });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return `data:image/jpeg;base64,${btoa(bin)}`;
+  } catch {
+    return dataUrl;
+  }
+}
+
+Object.assign(ACTIONS, {
+  async live_call({ method, args }) {
+    if (!LIVE_METHODS.has(method)) throw new Error(`unknown live method "${method}"`);
+    if (method === "stop") {
+      for (const id of liveTabs) await liveCall(id, "stop", []).catch(() => {});
+      liveTabs.clear();
+      return null;
+    }
+    const tab = await liveTab();
+    return liveCall(tab.id, method, Array.isArray(args) ? args : []);
+  },
+
+  async live_open({ url }) {
+    if (!/^https?:\/\//i.test(String(url || ""))) throw new Error("only http and https addresses can be opened");
+    const tab = await liveTab().catch(async () => {
+      const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return t;
+    });
+    if (!tab) throw new Error("no open tab");
+    await chrome.tabs.update(tab.id, { url });
+    return { ok: true };
+  },
+
+  async live_look() {
+    const tab = await liveTab();
+    const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+    return { dataUrl: await shrinkShot(shot, 1280) };
+  },
+});
+
 async function run(action, args) {
   const fn = ACTIONS[action];
   if (!fn) throw new Error(`unknown action "${action}"`);
@@ -334,6 +424,7 @@ async function run(action, args) {
 
 chrome.tabs.onRemoved.addListener((id) => {
   ownedTabs.delete(id);
+  liveTabs.delete(id);
   if (activeTabId === id) activeTabId = null;
 });
 
